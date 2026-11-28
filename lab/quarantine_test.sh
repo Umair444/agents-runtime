@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 : "${ARUN_DSN:=$(command grep ^ARUN_DSN= lab/.env | cut -d= -f2-)}"
 K=${OPENAI_API_KEY:?set OPENAI_API_KEY}
 q() { psql "$ARUN_DSN" -Atqc "$1"; }
-start() { (ARUN_DSN="$ARUN_DSN" ARUN_HOME=lab ARUN_HARNESSES=lab/harnesses.json ARUN_HUB=127.0.0.1:8471 ARUN_SLOTS=4 ARUN_LEASE_S=${1:-60} ARUN_MAX_TURN_S=${2:-300} ARUN_POLL_MS=100 ARUN_ORPHAN_S=15 ARUN_CANCEL_GRACE_S=${3:-20} OPENAI_API_KEY="$K" setsid nohup target/release/arun run >> lab/log/arun.log 2>&1 &); }
+start() { (ARUN_DSN="$ARUN_DSN" ARUN_HOME=lab ARUN_HARNESSES=lab/harnesses.json ARUN_HUB=127.0.0.1:8471 ARUN_GATEWAY=${ARUN_GATEWAY:-127.0.0.1:8480} ARUN_ALLOW_PRIVATE_SERVERS=1 ARUN_SLOTS=4 ARUN_LEASE_S=${1:-60} ARUN_MAX_TURN_S=${2:-300} ARUN_POLL_MS=100 ARUN_ORPHAN_S=15 ARUN_CANCEL_GRACE_S=${3:-20} OPENAI_API_KEY="$K" setsid nohup target/release/arun run >> lab/log/arun.log 2>&1 &); }
 pkill -x arun; until ! pgrep -x arun >/dev/null; do sleep 0.2; done
 start 8 12 5; sleep 1
 M=$(q "INSERT INTO rt.message (from_agent, to_agent, thread, body) VALUES ('owner','probe2','t-quar-$(date +%s)','Run the shell command: sleep 40 ; then reply with the word done.') RETURNING id")

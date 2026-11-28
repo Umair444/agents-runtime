@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 K=${OPENAI_API_KEY:?set OPENAI_API_KEY}
 q() { psql "$LD" -Atqc "$1" | head -1; }
 start() {
-  (ARUN_DSN="$LD" ARUN_HOME=lab ARUN_HARNESSES=lab/harnesses.json ARUN_HUB=127.0.0.1:8471 ARUN_SLOTS=4 \
+  (ARUN_DSN="$LD" ARUN_HOME=lab ARUN_HARNESSES=lab/harnesses.json ARUN_HUB=127.0.0.1:8471 ARUN_GATEWAY=${ARUN_GATEWAY:-127.0.0.1:8480} ARUN_ALLOW_PRIVATE_SERVERS=1 ARUN_SLOTS=4 \
    ARUN_LEASE_S=60 ARUN_MAX_TURN_S=300 ARUN_POLL_MS=100 ARUN_ORPHAN_S=15 OPENAI_API_KEY="$K" \
    setsid nohup target/release/arun run >> lab/log/arun.log 2>&1 &)
 }

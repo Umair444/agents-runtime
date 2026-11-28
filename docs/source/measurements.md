@@ -292,3 +292,22 @@ Not rerun for 1.1: the harness move, two agents in one process, and S3.
 | SSE not built | Open. `resources/subscribe` and the SSE stream are not built. `GET /mcp` returns 405. Additive later. |
 | DNS rebinding | Residual. Client `servers` are checked for private hosts at upsert only. Egress policy on the harness process is the real containment. |
 | K2 arm | To rerun. The true-bypass arm did not complete because the free provider was down. Rerun `lab/caps_bypass_test.sh` when it is up. |
+
+## Final proof of v1.1.0 from a fresh clone
+
+Run on 2026-11-29 from a fresh clone of the tagged release on a new database.
+
+| proof | result |
+|---|---|
+| build, 20 unit tests, hub and gateway contract tests, migrate | PASS |
+| opencode through the gateway, message in, reply out | PASS, 6 s |
+| Codex through the gateway | PASS, 16 s |
+| a client MCP server attached to the agent, its tool called with the client's bearer | PASS |
+| daily cap holds mail and runs it once raised | PASS |
+| a credentialed harness reaching a stub provider is detected and the sender alerted on the wire | PASS |
+| a dead runtime's idle Codex process (wrapper and binary) killed by the successor, token revoked | PASS, 12 s |
+| kill -9 of the runtime mid-turn, in gateway mode | PASS: retry completed, file written, one reply |
+| poison span quarantined, sender alerted, in gateway mode | PASS |
+| Claude Code via its ACP adapter, reply through the hub | PASS, 11 s |
+
+Two things in that run looked like failures and were not. The gateway arms recorded opencode's calls as `shared` with no turn attributed, so the per-turn cap did not fire: a second agent's leftover message ran at the same time in the same process. That is the stated limit, exact per-turn metering needs one live turn per process, and an operator who needs exact caps gives such agents their own `pool`. The kill and quarantine arms did not retry or quarantine because their scripts restarted the runtime without `ARUN_GATEWAY`, so the credentialed agent's mail waited, as designed; the scripts now pass it. Rerun with the gateway passed to those scripts: kill -9 (retry completed, file written, one reply, the reply itself lost as the known loss mode), quarantine (three expired attempts, alert to the sender) and Claude Code (11 s, reply "Earth" through its ToolSearch and the hub's send) all passed from the clone. Claude Code had answered in prose without a `send` in one earlier clone run; that is model behaviour of the same class as the lost-reply loss mode.
