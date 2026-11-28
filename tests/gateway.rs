@@ -139,6 +139,8 @@ async fn metering_attribution_and_caps() {
         (r.get(0), r.get(1), r.get(2))
     };
     assert_eq!((tid, ti, to), (Some(turn), Some(11), Some(4)));
+    let pg: Option<i32> = db.query_one("SELECT pgid FROM rt.call WHERE tenant = $1 ORDER BY id DESC LIMIT 1", &[&tenant]).await.unwrap().get(0);
+    assert_eq!(pg, Some(4242), "every call carries the calling process, which is what credits shared calls to a turn of the same process only");
     let spent: i64 = db.query_one("SELECT spent FROM rt.turn WHERE id = $1", &[&turn]).await.unwrap().get(0);
     assert_eq!(spent, 15);
     // the turn cap is 20: the second call passes (15 < 20) and brings spent to 30; the third is refused with 402 and recorded

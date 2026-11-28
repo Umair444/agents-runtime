@@ -309,7 +309,10 @@ async fn turn(cfg: Cfg, pool: Arc<Pool>, c: Claim, _permit: OwnedSemaphorePermit
                             // (review K2a) a turn with no gateway call, or one whose harness-reported usage exceeds what the gateway
                             // metered by a quarter (estimates are bytes/4), reached a model the gateway did not see
                             let reported = usage.as_ref().map(|u| u.input + u.output).unwrap_or(0);
-                            let why = if calls == 0 {
+                            let why = if calls < 0 {
+                                // (review M1) a check that cannot run fails CLOSED: the turn is marked and the sender told, same as a hit
+                                Some("the bypass check itself could not read rt.call (see the runtime log); treat this turn as unmetered".to_string())
+                            } else if calls == 0 {
                                 Some(format!("no gateway call at all ({n} steps, harness-reported {reported} tokens)"))
                             } else if metered > 0 && reported > metered + metered / 4 {
                                 Some(format!("harness-reported {reported} tokens against {metered} metered by the gateway over {calls} call(s)"))

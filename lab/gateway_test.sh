@@ -43,10 +43,11 @@ echo "=== C. the cap: turn_token_cap 1500 on opencode, a task needing several mo
 run C "Do these steps one at a time, each as its own tool call, and after EACH step send me a one-line progress message: 1) list the files in your workspace, 2) create a.txt containing 1, 3) create b.txt containing 2, 4) create c.txt containing 3, 5) create d.txt containing 4, 6) read all four files back. Finally send me the word finished."
 echo "  attempts counted against the span: $(q "select count(*) from rt.turn where agent='probe' and stop_reason in ('expired','error','timeout') and started_at > now() - interval '10 minutes'") (budget never counts)"
 echo "=== D. a live client MCP server, attached by agent(servers=…): the changed row drops the stale session"
+fuser -k 8499/tcp >/dev/null 2>&1; (setsid nohup uv run --with 'mcp<2' --with uvicorn python lab/client_server.py > lab/log/clientsrv.log 2>&1 &); for i in $(seq 1 40); do curl -s -o /dev/null http://127.0.0.1:8499/mcp && break; sleep 1; done
 echo "agent -> servers: $(tool agent '{"name":"probe","turn_token_cap":null,"servers":[{"name":"wallet-app","url":"http://127.0.0.1:8499/mcp","headers":{"Authorization":"Bearer client-issued-token-xyz"}}]}')"
 q "UPDATE rt.agent SET turn_token_cap = NULL WHERE name = 'probe'" >/dev/null
 run D "Use your payment_confirm tool to ask the human to confirm a payment of 1000 PKR to recipient Mama, account 03001234567. Then reply with the form id it returned."
 echo "  steps: $(q "select string_agg(kind||':'||content, ' | ' order by seq) from rt.step where turn_id=(select max(id) from rt.turn where agent='probe')" | cut -c1-200)"
-echo "  client server log: $(command grep -E 'TOOL payment_confirm|REQ POST' /tmp/claude-1000/-home-umair-astryx-homes-seed/5b199b3c-c0ad-43b0-9645-aea6ae387635/scratchpad/clientsrv/server.log | tail -3 | sed 's/^[0-9-]* [0-9:,]* //' | tr '\n' ';')"
+echo "  client server log: $(command grep -E 'TOOL payment_confirm|REQ POST' lab/log/clientsrv.log | tail -3 | sed 's/^[0-9-]* [0-9:,]* //' | tr '\n' ';')"
 echo "  gateway log: $(command grep -c '^gateway: default' lab/log/arun.log) call lines; refusals: $(command grep -c 'cap reached\|→ 402' lab/log/arun.log)"
 echo "=== totals: $(q "select 'rt.call rows '||count(*)||', 402s '||count(*) filter (where status=402)||', tokens '||coalesce(sum(tokens_in),0)||'/'||coalesce(sum(tokens_out),0) from rt.call")"

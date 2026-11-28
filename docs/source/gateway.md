@@ -274,3 +274,7 @@ The `rt.call` insert is retried once on a fresh connection. If that also fails, 
 - A harness with its own keyless provider, or a stored login, can call a model without the gateway. The fresh home removes stored logins that a previous run left. Egress rules on the harness process are the containment for the rest.
 - DNS rebinding. A `base_url` hostname is checked when it is stored, and only when private hosts are refused. It is resolved again when the gateway connects. A name that resolves to a public address at one time and a private address at another is not caught.
 - Plaintext keys in the database. Anyone who can read `rt.credential` can read the keys.
+
+:::{note}
+If the bypass check itself cannot read `rt.call`, it fails closed: the turn is marked `BYPASS: the bypass check itself could not read rt.call…` and the sender gets the same alert. A check that cannot run is not a clean turn.
+:::
