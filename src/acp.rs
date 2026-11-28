@@ -58,7 +58,9 @@ impl Client {
     ) -> Result<Self> {
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]).current_dir(cwd).env_clear().envs(env.iter().map(|(k, v)| (k, v)));
-        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+        // a harness's stderr is dropped unless the operator asks for it (ARUN_HARNESS_STDERR=1: it joins the runtime's log)
+        let stderr = if std::env::var("ARUN_HARNESS_STDERR").map_or(false, |v| !v.is_empty()) { Stdio::inherit() } else { Stdio::null() };
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(stderr).kill_on_drop(true);
         // a dead runtime leaves no prompt running (review R3): the kernel kills the harness with its parent
         // ... and its own process group (review W2): PDEATHSIG reaches only the direct child; the harness's tool children
         // (a shell mid-build) would survive it, so the successor runtime kills the whole group before retrying.
@@ -173,10 +175,12 @@ impl Client {
 
 impl Inner {
     fn route(&self, msg: Value, permission: fn(&Value) -> Option<String>) {
-        let id = msg.get("id").and_then(Value::as_u64);
+        // a JSON-RPC id may be a number or a string: our own requests use numbers; a harness's (Codex: strings) are echoed as given
+        let id = msg.get("id").filter(|v| !v.is_null()).cloned();
         let method = msg.get("method").and_then(Value::as_str);
         match (id, method) {
             (Some(id), None) => {
+                let Some(id) = id.as_u64() else { return };
                 if let Some(w) = self.pending.lock().unwrap().remove(&id) {
                     let r = match msg.get("error") {
                         Some(e) => Err(e.to_string()),
@@ -201,9 +205,12 @@ impl Inner {
                 let _ = self.tx.send(format!("{reply}\n"));
             }
             (Some(id), Some(m)) => {
+                // a request the runtime does not serve (fs/read_text_file, terminal/*, an extension): refused, and said
+                eprintln!("acp: harness asked {m} (params {}); answered method-not-found", msg["params"].to_string().chars().take(200).collect::<String>());
                 let reply = json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": m}});
                 let _ = self.tx.send(format!("{reply}\n"));
             }
+            (None, Some(m)) if m != "session/update" => eprintln!("acp: harness notification {m}"),
             _ => {}
         }
     }
@@ -276,6 +283,19 @@ mod tests {
         inner.pending.lock().unwrap().insert(8, w);
         inner.route(json!({"jsonrpc": "2.0", "id": 8, "error": {"code": -1, "message": "no"}}), allow_once);
         assert!(r.await.unwrap().is_err());
+    }
+
+    #[test]
+    fn a_permission_request_with_a_string_id_is_answered_with_that_id() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let inner = Inner { next_id: AtomicU64::new(1), pending: Mutex::default(), sessions: Mutex::default(), tx };
+        inner.route(json!({"jsonrpc": "2.0", "id": "req-7", "method": "session/request_permission", "params": {"options": [{"optionId": "o", "kind": "allow_once"}]}}), allow_once);
+        let out: Value = serde_json::from_str(rx.try_recv().unwrap().trim()).unwrap();
+        assert_eq!(out["id"], "req-7");
+        assert_eq!(out["result"]["outcome"]["optionId"], "o");
+        inner.route(json!({"jsonrpc": "2.0", "id": 9, "method": "fs/read_text_file", "params": {}}), allow_once);
+        let out: Value = serde_json::from_str(rx.try_recv().unwrap().trim()).unwrap();
+        assert_eq!((out["id"].as_i64(), out["error"]["code"].as_i64()), (Some(9), Some(-32601)));
     }
 
     #[test]

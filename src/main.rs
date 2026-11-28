@@ -18,6 +18,9 @@ const SCHEMA: &str = include_str!("../sql/rt.sql");
 struct Cfg {
     dsn: String,
     hub_addr: String,
+    /// the URL harnesses are given for the hub (ARUN_HUB_URL); defaults to http://<ARUN_HUB>/mcp. Set it when the
+    /// hub is reached through another address (a proxy, TLS)
+    hub_url: String,
     /// the gateway's listen address; unset = no gateway, credentialed agents are skipped
     gateway_addr: Option<String>,
     harnesses: PathBuf,
@@ -35,6 +38,7 @@ impl Cfg {
         let hub_addr = var("ARUN_HUB").unwrap_or_else(|| "127.0.0.1:8470".into());
         Ok(Cfg {
             dsn: dsn.clone(),
+            hub_url: var("ARUN_HUB_URL").unwrap_or_else(|| format!("http://{hub_addr}/mcp")),
             hub_addr,
             gateway_addr: var("ARUN_GATEWAY"),
             harnesses: PathBuf::from(var("ARUN_HARNESSES").unwrap_or_else(|| home.join("harnesses.json").to_string_lossy().into_owned())),
@@ -131,7 +135,7 @@ async fn main() {
                 }
                 None => None,
             };
-            let pool = Arc::new(pool::Pool::new(specs, format!("http://{}/mcp", cfg.hub_addr), gw, cfg.dispatch.owner.clone(), cfg.dsn.clone()));
+            let pool = Arc::new(pool::Pool::new(specs, cfg.hub_url.clone(), gw, cfg.dispatch.owner.clone(), cfg.dsn.clone()));
             let l = hub::bind(&cfg.hub_addr).await.unwrap_or_else(|e| die(&format!("hub: {e}")));
             let h = cfg.hub();
             tokio::spawn(async move {

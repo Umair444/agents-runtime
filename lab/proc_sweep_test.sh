@@ -12,9 +12,9 @@ fuser -k ${HUB##*:}/tcp ${GW##*:}/tcp >/dev/null 2>&1; sleep 0.5; start; sleep 1
 TOK=$(ARUN_DSN="$ARUN_DSN" $BIN client default lab-client 2>/dev/null)
 N=0; rpc() { N=$((N+1)); curl -s -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' "http://$HUB/mcp" -d "{\"jsonrpc\":\"2.0\",\"id\":$N,\"method\":\"$1\",\"params\":$2}"; }
 tool() { rpc tools/call "{\"name\":\"$1\",\"arguments\":$2}" | jq -c '.result.structuredContent // .result.content[0].text // .error'; }
-echo "agent: $(tool agent '{"name":"probe","harness":"opencode","model":"gpt-5.4-nano","credential":"openai","servers":[]}')"
+echo "agent: $(tool agent '{"name":"probe","harness":"codex","model":"gpt-5.4-mini","credential":"openai","servers":[]}')  (codex: a wrapper and a binary, so a group with a grandchild)"
 M=$(tool send '{"from":"owner","to":"probe","body":"Reply with one word: ok","thread":"t-sweep"}' | jq -r .id)
-T0=$(date +%s); until [ -n "$(q "select 1 from rt.turn where agent='probe' and from_msg_id=$M and ended_at is not null")" ] || [ $(( $(date +%s)-T0 )) -gt 120 ]; do sleep 1; done
+T0=$(date +%s); until [ -n "$(q "select 1 from rt.turn where agent='probe' and from_msg_id<=$M and to_msg_id>=$M and ended_at is not null")" ] || [ $(( $(date +%s)-T0 )) -gt 150 ]; do sleep 1; done
 echo "turn: $(q "select stop_reason from rt.turn where agent='probe' and from_msg_id=$M order by id desc limit 1") (the harness process is now idle, warm)"
 RT=$(pgrep -x arun); PG=$(q "select pgid from rt.proc where owner is not null order by started_at desc limit 1"); TK=$(q "select left(token,8) from rt.gateway_token where pgid=$PG and revoked_at is null")
 echo "runtime $RT; harness pgid $PG; its group now: $(pgrep -g $PG | tr '\n' ' '); token ${TK:-none} live"
