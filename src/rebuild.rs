@@ -1,0 +1,106 @@
+//! Rebuild an agent into a fresh session: one prompt, charter first (stable prefix for the provider's cache), then
+//! the memory text if the agent row has one, then the wire's recent history, then the unread messages, ascending.
+//! Deterministic: the same rows give the same prompt on any harness.
+
+/// An unread wire message addressed to the agent.
+pub struct WireMsg {
+    pub id: i64,
+    pub from: String,
+    pub thread: String,
+    pub reply_to: Option<i64>,
+    pub body: String,
+}
+
+/// A past wire message with this agent, either direction: the history a fresh session is rebuilt from.
+pub struct HistMsg {
+    pub id: i64,
+    pub from: String,
+    pub to: String,
+    pub thread: String,
+    pub reply_to: Option<i64>,
+    pub body: String,
+}
+
+fn head(id: i64, from: &str, to: Option<&str>, thread: &str, reply_to: Option<i64>) -> String {
+    let mut h = format!("[#{id} from {from}");
+    if let Some(t) = to {
+        h.push_str(&format!(" to {t}"));
+    }
+    h.push_str(&format!(" thread {thread}"));
+    if let Some(r) = reply_to {
+        h.push_str(&format!(" reply_to #{r}"));
+    }
+    h.push(']');
+    h
+}
+
+pub fn prompt(agent: &str, charter: &str, memory: Option<&str>, history: &[HistMsg], msgs: &[WireMsg], first_turn: bool) -> String {
+    let mut s = String::with_capacity(charter.len() + 2048 + msgs.iter().map(|m| m.body.len() + 96).sum::<usize>());
+    if first_turn {
+        s.push_str("<charter>\n");
+        s.push_str(charter.trim_end());
+        s.push_str("\n</charter>\n");
+        if let Some(m) = memory {
+            s.push_str("<memory>\n");
+            s.push_str(m.trim_end());
+            s.push_str("\n</memory>\n");
+        }
+        if !history.is_empty() {
+            s.push_str("<history note=\"earlier messages on the wire with you, oldest first; what you were told and what you said\">\n");
+            for h in history {
+                s.push_str(&head(h.id, &h.from, Some(&h.to), &h.thread, h.reply_to));
+                s.push('\n');
+                s.push_str(h.body.trim_end());
+                s.push_str("\n\n");
+            }
+            s.push_str("</history>\n");
+        }
+        s.push_str(&format!(
+            "You are {agent}. The charter above is who you are. Messages from the wire follow; act on them and reply \
+             with the `send` tool (to = the sender, thread = the message's thread, reply_to = the message's #id). \
+             Never reply in prose: only a send reaches anyone.\n"
+        ));
+    }
+    s.push_str("<wire>\n");
+    for m in msgs {
+        s.push_str(&head(m.id, &m.from, None, &m.thread, m.reply_to));
+        s.push('\n');
+        s.push_str(m.body.trim_end());
+        s.push_str("\n\n");
+    }
+    s.push_str("</wire>\n");
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn m(id: i64, body: &str) -> WireMsg {
+        WireMsg { id, from: "owner".into(), thread: "t".into(), reply_to: None, body: body.into() }
+    }
+
+    #[test]
+    fn charter_first_then_wire_ascending_and_deterministic() {
+        let a = prompt("probe", "# probe\nBe brief.", Some("remembers x"), &[], &[m(1, "hi"), m(2, "again")], true);
+        let b = prompt("probe", "# probe\nBe brief.", Some("remembers x"), &[], &[m(1, "hi"), m(2, "again")], true);
+        assert_eq!(a, b);
+        assert!(a.starts_with("<charter>\n# probe\nBe brief.\n</charter>\n<memory>\nremembers x\n</memory>\n"));
+        assert!(a.find("[#1 ").unwrap() < a.find("[#2 ").unwrap());
+        assert!(a.ends_with("</wire>\n"));
+    }
+
+    #[test]
+    fn later_turns_carry_only_the_wire() {
+        let a = prompt("probe", "charter", None, &[], &[m(3, "x")], false);
+        assert!(a.starts_with("<wire>\n[#3 from owner thread t]\nx\n"));
+        assert!(!a.contains("<charter>"));
+    }
+
+    #[test]
+    fn history_and_reply_to_render() {
+        let h = HistMsg { id: 4, from: "probe".into(), to: "owner".into(), thread: "t".into(), reply_to: Some(3), body: "yes".into() };
+        let a = prompt("probe", "c", None, &[h], &[m(5, "x")], true);
+        assert!(a.contains("[#4 from probe to owner thread t reply_to #3]\nyes\n"));
+    }
+}

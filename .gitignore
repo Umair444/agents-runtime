@@ -1,0 +1,10 @@
+harnesses/*/node_modules/
+disabled-*.txt
+target/
+lab/log/
+__pycache__/
+lab/workspaces/
+lab/.env
+lab/harnesses.json
+docs/_build/
+design/

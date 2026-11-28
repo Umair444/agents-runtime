@@ -1,0 +1,137 @@
+-- agents-runtime schema. Applied by `arun migrate`. Idempotent. The runtime owns every table here and reads nothing
+-- else. SQL is the implementation; the contract a client uses is the MCP surface of the hub (ARCHITECTURE.md).
+--
+-- ADDITIVE ONLY FROM HERE: once a second client exists, no column is renamed or removed, and a new column is
+-- nullable or defaulted. A client written against this file keeps working.
+CREATE SCHEMA IF NOT EXISTS rt;
+
+-- One agent: who it is (charter, memory) and which body it gets (harness, model, credential, pool). Moving an agent
+-- to another harness is an UPDATE of this row; the charter stays. pool: harness processes are shared only within a
+-- pool (a tier-private agent gets its own). token: the bearer its live harness session presents to the hub; rotated
+-- whenever a session is created for it; session_id is the harness session that token belongs to (a send is fenced to
+-- the pair). turn_token_cap: per-turn input+output cap from streamed usage; NULL = the ceiling alone.
+-- servers: the client's own MCP servers for this agent, [{name, url, headers: {k: v}}], attached to the agent's
+-- ACP session after the hub; the harness calls them directly.
+CREATE TABLE IF NOT EXISTS rt.agent (
+  tenant         text NOT NULL DEFAULT 'default',
+  name           text NOT NULL,
+  charter        text NOT NULL,
+  memory         text,
+  harness        text NOT NULL,
+  model          text NOT NULL,
+  credential     text NOT NULL DEFAULT '',
+  pool           text NOT NULL DEFAULT 'shared',
+  token          text,
+  session_id     text,
+  turn_token_cap bigint,
+  servers        jsonb,
+  client         text,                -- the client that created it; only that client may update or retire it. NULL = made by the
+                                      -- operator: no client may touch it until the operator assigns one (UPDATE rt.agent SET client = …)
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant, name)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS rt_agent_token ON rt.agent (token) WHERE token IS NOT NULL;
+
+-- A client of the runtime: whoever holds the token may, inside its tenant, register agents, send as any name that is
+-- not an agent, receive mail addressed to such names, and read the record. Minted by `arun client <tenant> <name>`.
+CREATE TABLE IF NOT EXISTS rt.client (
+  tenant     text NOT NULL,
+  name       text NOT NULL,
+  token      text NOT NULL UNIQUE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant, name)
+);
+
+-- The names a client speaks for and receives as (review pass 13, AA1). Claimed on a client's first `send` from the name,
+-- or by `agent(retire)`. `send` refuses a `from` owned by another client or by an agent; `receive` returns only rows
+-- addressed to the caller's names; `agent()` refuses a name owned by another client (the owning client may turn its
+-- own name into an agent, which moves the name here → rt.agent).
+CREATE TABLE IF NOT EXISTS rt.client_name (
+  tenant text NOT NULL,
+  name   text NOT NULL,
+  client text NOT NULL,
+  PRIMARY KEY (tenant, name)
+);
+
+-- The wire. One table, both directions: a row is the recipient's inbox and the sender's record. `status` is the ONE
+-- consumption marker: pending = unread by the recipient. The runtime is the reader for every name that has an
+-- rt.agent row; a client receives the rows addressed to its own names. Meaning lives in the body; structure in
+-- thread and reply_to (the message this one answers). key: a client's idempotency key, so a retried send lands once.
+-- delivery: what the runtime notes about a row it consumed (quarantined → the rt.turn id).
+CREATE TABLE IF NOT EXISTS rt.message (
+  id           bigserial PRIMARY KEY,
+  tenant       text NOT NULL DEFAULT 'default',
+  from_agent   text NOT NULL,
+  to_agent     text NOT NULL,
+  thread       text,
+  reply_to     bigint REFERENCES rt.message (id),
+  body         text NOT NULL,
+  key          text,
+  status       text NOT NULL DEFAULT 'pending',   -- pending | delivered
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  delivered_at timestamptz,
+  delivery     jsonb
+);
+CREATE INDEX IF NOT EXISTS rt_message_inbox ON rt.message (tenant, to_agent, id) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS rt_message_party ON rt.message (tenant, from_agent, id);
+CREATE UNIQUE INDEX IF NOT EXISTS rt_message_key ON rt.message (tenant, from_agent, key) WHERE key IS NOT NULL;
+
+-- One row per turn attempt; the row with ended_at IS NULL IS the lease. from/to_msg_id: the span of rt.message ids
+-- (inclusive) this attempt works on. lease_until is extended only when the harness produced an event (or a send) since
+-- the last beat, never past started_at + the ceiling; a lease is ended by its owner after the harness acknowledged the
+-- cancel, or by any runtime when the owner's heartbeat is stale. A span that fails max_attempts times is quarantined.
+CREATE TABLE IF NOT EXISTS rt.turn (
+  id            bigserial PRIMARY KEY,
+  tenant        text        NOT NULL,
+  agent         text        NOT NULL,
+  harness       text        NOT NULL,
+  model         text        NOT NULL,
+  session_id    text,
+  from_msg_id   bigint      NOT NULL,
+  to_msg_id     bigint      NOT NULL,
+  started_at    timestamptz NOT NULL DEFAULT now(),
+  heartbeat_at  timestamptz NOT NULL DEFAULT now(),
+  lease_until   timestamptz NOT NULL,
+  ended_at      timestamptz,
+  stop_reason   text,                 -- end_turn | max_tokens | cancelled | expired | budget | error | timeout | infra | quarantined
+  tokens_in     bigint,               -- NULL when the harness reported no usage (unknown ≠ 0)
+  tokens_out    bigint,
+  tokens_cached bigint,
+  error         text,
+  owner         text,                 -- the rt.runtime that holds this lease
+  harness_pgid  int,                  -- the harness process group serving this attempt
+  harness_start bigint                -- /proc/<pgid>/stat starttime, against pid reuse
+);
+CREATE UNIQUE INDEX IF NOT EXISTS rt_turn_live ON rt.turn (tenant, agent) WHERE ended_at IS NULL;   -- one live lease
+CREATE INDEX IF NOT EXISTS rt_turn_span ON rt.turn (tenant, agent, from_msg_id);   -- attempts are keyed on the span's START
+
+-- What a turn did, in order, written WHILE it runs (guarded by its live lease: a fenced turn writes nothing).
+-- kind 'response' = assistant text (content grows as chunks arrive, debounced); kind 'tool' = one tool call (content =
+-- its name; `update` = the ACP tool_call update merged with every later tool_call_update: status, input, output).
+-- A resource read of rt://turn/{id} is these rows; a live turn shows its progress so far.
+CREATE TABLE IF NOT EXISTS rt.step (
+  id      bigserial PRIMARY KEY,
+  turn_id bigint NOT NULL REFERENCES rt.turn (id),
+  seq     int    NOT NULL,
+  kind    text   NOT NULL,
+  content text   NOT NULL,
+  update  jsonb,
+  at      timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (turn_id, seq)
+);
+
+-- What a turn attempt sent, in order. Not a dedup key: a re-run of the same span is SHOWN what earlier attempts already
+-- sent, and the hub absorbs its first n repeat sends per (to, thread), so the model does not answer twice.
+CREATE TABLE IF NOT EXISTS rt.sent (
+  turn_id bigint NOT NULL REFERENCES rt.turn (id),
+  seq     int    NOT NULL,
+  msg_id  bigint NOT NULL REFERENCES rt.message (id),
+  PRIMARY KEY (turn_id, seq)
+);
+
+-- Runtime instances. A lease whose owner has not beaten within the orphan window is ended by any live runtime.
+CREATE TABLE IF NOT EXISTS rt.runtime (
+  id           text PRIMARY KEY,
+  started_at   timestamptz NOT NULL DEFAULT now(),
+  heartbeat_at timestamptz NOT NULL DEFAULT now()
+);

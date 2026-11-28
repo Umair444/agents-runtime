@@ -1,0 +1,268 @@
+//! The hub's contract against a real Postgres. Skipped unless ARUN_TEST_DSN is set (any database; the rt schema is
+//! applied, and every row the test writes is under a random tenant that is deleted at the end).
+//! Run: ARUN_TEST_DSN=postgresql://user@127.0.0.1/db cargo test --test hub
+
+use arun::{hub, pg};
+use serde_json::{json, Value};
+use std::sync::Arc;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+struct Mcp {
+    addr: String,
+    next: std::sync::atomic::AtomicU64,
+}
+
+impl Mcp {
+    async fn raw(&self, token: Option<&str>, body: &str) -> (u16, String) {
+        let mut s = tokio::net::TcpStream::connect(&self.addr).await.unwrap();
+        let auth = token.map(|t| format!("Authorization: Bearer {t}\r\n")).unwrap_or_default();
+        let req = format!("POST /mcp HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n{auth}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        s.write_all(req.as_bytes()).await.unwrap();
+        // read the head, then exactly Content-Length bytes (the server may keep the connection open)
+        let mut buf = Vec::new();
+        let mut b = [0u8; 1];
+        while !buf.ends_with(b"\r\n\r\n") {
+            s.read_exact(&mut b).await.unwrap();
+            buf.push(b[0]);
+        }
+        let head = String::from_utf8_lossy(&buf).into_owned();
+        let status: u16 = head.split_whitespace().nth(1).unwrap().parse().unwrap();
+        let len: usize = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap())).unwrap_or(0);
+        let mut body = vec![0u8; len];
+        s.read_exact(&mut body).await.unwrap();
+        (status, String::from_utf8_lossy(&body).into_owned())
+    }
+
+    async fn rpc(&self, token: Option<&str>, method: &str, params: Value) -> (u16, Value) {
+        let id = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let (status, body) = self.raw(token, &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string()).await;
+        (status, serde_json::from_str(&body).unwrap_or(Value::Null))
+    }
+
+    /// tools/call → (isError, structuredContent or the text)
+    async fn tool(&self, token: &str, name: &str, args: Value) -> (bool, Value) {
+        let (status, v) = self.rpc(Some(token), "tools/call", json!({"name": name, "arguments": args})).await;
+        assert_eq!(status, 200, "{v}");
+        let r = &v["result"];
+        let is_err = r["isError"].as_bool().unwrap_or(true);
+        let payload = if is_err { r["content"][0]["text"].clone() } else { r["structuredContent"].clone() };
+        (is_err, payload)
+    }
+
+    async fn read(&self, token: &str, uri: &str) -> Result<Value, Value> {
+        let (_, v) = self.rpc(Some(token), "resources/read", json!({"uri": uri})).await;
+        match v.get("error") {
+            Some(e) => Err(e.clone()),
+            None => Ok(serde_json::from_str(v["result"]["contents"][0]["text"].as_str().unwrap()).unwrap()),
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_client_contract() {
+    let Ok(dsn) = std::env::var("ARUN_TEST_DSN") else {
+        eprintln!("ARUN_TEST_DSN not set: hub contract test skipped");
+        return;
+    };
+    let db = pg::connect(&dsn).await.expect("connect");
+    db.batch_execute(include_str!("../sql/rt.sql")).await.expect("migrate");
+    let tenant = format!("t_{}", &pg::token()[..8]);
+    let (tok_a, tok_b) = (format!("c_{}", pg::token()), format!("c_{}", pg::token()));
+    for (n, t) in [("A", &tok_a), ("B", &tok_b)] {
+        db.execute("INSERT INTO rt.client (tenant, name, token) VALUES ($1, $2, $3)", &[&tenant, &n, t]).await.unwrap();
+    }
+    let l = hub::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap().to_string();
+    let h = Arc::new(hub::Hub::new(dsn.clone(), 60.0, 300.0, false));
+    tokio::spawn(hub::serve(l, h));
+    let m = Mcp { addr, next: 1.into() };
+
+    // transport: initialize needs no token; anything else without one is 401; a bad token is 401
+    let (st, v) = m.rpc(None, "initialize", json!({})).await;
+    assert_eq!((st, v["result"]["serverInfo"]["name"].as_str()), (200, Some("arun-hub")));
+    assert_eq!(m.rpc(None, "tools/list", json!({})).await.0, 401);
+    assert_eq!(m.rpc(Some("c_nope"), "tools/list", json!({})).await.0, 401);
+    assert_eq!(m.raw(Some(&tok_a), "{not json").await.0, 400);
+
+    // a client sees three tools; an agent session sees one
+    let names = |v: &Value| v["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(names(&m.rpc(Some(&tok_a), "tools/list", json!({})).await.1), ["send", "receive", "agent"]);
+
+    // agent(): create, then read it as a resource (no token in the view); a new agent needs a body
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "charter": "You are bot.", "harness": "nowhere", "model": "m1"})).await;
+    assert!(!err, "{r}");
+    assert_eq!(r["created"], true);
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "half", "charter": "x"})).await;
+    assert!(err && r.as_str().unwrap().contains("needs charter, harness and model"));
+    let bot = m.read(&tok_a, "rt://agent/bot").await.unwrap();
+    assert_eq!((bot["charter"].as_str(), bot["harness"].as_str(), bot["has_session"].as_bool()), (Some("You are bot."), Some("nowhere"), Some(false)));
+    assert!(bot.get("token").is_none());
+    // update keeps what is not given; servers are checked; header values never read back
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "servers": [{"name": "app", "url": "http://127.0.0.1:1/mcp"}]})).await;
+    assert!(err && r.as_str().unwrap().contains("private"), "{r}");
+    let (err, _) = m.tool(&tok_a, "agent", json!({"name": "bot", "model": "m2", "servers": [{"name": "app", "url": "https://93.184.216.34/mcp", "headers": {"Authorization": "Bearer s3cret"}}]})).await;
+    assert!(!err);
+    let bot = m.read(&tok_a, "rt://agent/bot").await.unwrap();
+    assert_eq!((bot["charter"].as_str(), bot["model"].as_str()), (Some("You are bot."), Some("m2")));
+    assert_eq!(bot["servers"][0]["headers"]["Authorization"], "***");
+    let stored: Value = db.query_one("SELECT servers FROM rt.agent WHERE tenant = $1 AND name = 'bot'", &[&tenant]).await.unwrap().get(0);
+    assert_eq!(stored[0]["headers"]["Authorization"], "Bearer s3cret", "the row keeps the real header for the session");
+    // resources list the tenant's agents; templates exist; the other tenant's agent is invisible
+    let (_, v) = m.rpc(Some(&tok_a), "resources/list", json!({})).await;
+    assert_eq!(v["result"]["resources"][0]["uri"], "rt://agent/bot");
+    let (_, v) = m.rpc(Some(&tok_a), "resources/templates/list", json!({})).await;
+    assert_eq!(v["result"]["resourceTemplates"].as_array().unwrap().len(), 3);
+    assert!(m.read(&tok_a, "rt://agent/nobody").await.is_err());
+
+    // send as a client: names are owned. An agent's name is refused; a free name is claimed; another client's is refused
+    let (err, r) = m.tool(&tok_a, "send", json!({"from": "bot", "to": "alice", "body": "hi"})).await;
+    assert!(err && r.as_str().unwrap().contains("is an agent"), "{r}");
+    let (err, r) = m.tool(&tok_a, "send", json!({"from": "alice", "to": "bot", "body": "hello bot", "thread": "t1"})).await;
+    assert!(!err, "{r}");
+    let hello: i64 = r["id"].as_i64().unwrap();
+    let (err, r) = m.tool(&tok_b, "send", json!({"from": "alice", "to": "bot", "body": "I am alice too"})).await;
+    assert!(err && r.as_str().unwrap().contains("another client"), "{r}");
+    let (err, _) = m.tool(&tok_b, "send", json!({"from": "bob", "to": "alice", "body": "from bob"})).await;
+    assert!(!err);
+    // and A may not turn B's name into an agent
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bob", "charter": "c", "harness": "h", "model": "m"})).await;
+    assert!(err && r.as_str().unwrap().contains("another client"), "{r}");
+    // missing fields
+    let (err, _) = m.tool(&tok_a, "send", json!({"from": "alice", "body": "no to"})).await;
+    assert!(err);
+    let (err, _) = m.tool(&tok_a, "send", json!({"from": "alice", "to": "bot", "body": "   "})).await;
+    assert!(err);
+
+    // key: a repeat with the same body returns the first id; another body under the same key is refused
+    let (_, r1) = m.tool(&tok_a, "send", json!({"from": "alice", "to": "bot", "body": "once", "key": "k1"})).await;
+    let (err, r2) = m.tool(&tok_a, "send", json!({"from": "alice", "to": "bot", "body": "once", "key": "k1"})).await;
+    assert!(!err);
+    assert_eq!((r1["id"].as_i64(), r1["repeat"].as_bool(), r2["repeat"].as_bool()), (r2["id"].as_i64(), Some(false), Some(true)));
+    let (err, r) = m.tool(&tok_a, "send", json!({"from": "alice", "to": "bot", "body": "twice", "key": "k1"})).await;
+    assert!(err && r.as_str().unwrap().contains("different body"), "{r}");
+    // the same key under another name is another message
+    let (err, r3) = m.tool(&tok_b, "send", json!({"from": "bob", "to": "bot", "body": "once", "key": "k1"})).await;
+    assert!(!err && r3["id"] != r1["id"]);
+
+    // reply_to must exist in the tenant
+    let (err, r) = m.tool(&tok_a, "send", json!({"from": "alice", "to": "bot", "body": "re", "reply_to": 999999999})).await;
+    assert!(err && r.as_str().unwrap().contains("reply_to"), "{r}");
+    let (err, _) = m.tool(&tok_a, "send", json!({"from": "alice", "to": "bot", "body": "re", "reply_to": hello})).await;
+    assert!(!err);
+
+    // receive: at least once, acked by cursor, only my names. bob wrote to alice once (above); add two more from bot
+    let m2: i64 = db.query_one("INSERT INTO rt.message (tenant, from_agent, to_agent, thread, body) VALUES ($1, 'bot', 'alice', 't1', 'one') RETURNING id", &[&tenant]).await.unwrap().get(0);
+    let m3: i64 = db.query_one("INSERT INTO rt.message (tenant, from_agent, to_agent, thread, body) VALUES ($1, 'bot', 'alice', 't1', 'two') RETURNING id", &[&tenant]).await.unwrap().get(0);
+    let (err, r) = m.tool(&tok_a, "receive", json!({})).await;
+    assert!(!err);
+    let got: Vec<i64> = r["messages"].as_array().unwrap().iter().map(|x| x["id"].as_i64().unwrap()).collect();
+    assert_eq!(got.len(), 3, "{r}");
+    assert_eq!(&got[1..], [m2, m3]);
+    assert_eq!(r["acked"], 0);
+    let (_, again) = m.tool(&tok_a, "receive", json!({})).await;
+    assert_eq!(again["messages"].as_array().unwrap().len(), 3, "nothing is acked by reading");
+    let (_, r) = m.tool(&tok_a, "receive", json!({"after": m2})).await;
+    assert_eq!(r["acked"], 2);
+    assert_eq!(r["messages"].as_array().unwrap().iter().map(|x| x["id"].as_i64().unwrap()).collect::<Vec<_>>(), [m3]);
+    let (_, r) = m.tool(&tok_b, "receive", json!({})).await;
+    assert_eq!(r["messages"].as_array().unwrap().len(), 0, "B owns none of alice's mail");
+    let (_, r) = m.tool(&tok_a, "receive", json!({"after": m3, "limit": 1})).await;
+    assert_eq!((r["acked"].as_i64(), r["messages"].as_array().unwrap().len()), (Some(1), 0));
+    let st: String = db.query_one("SELECT status FROM rt.message WHERE id = $1", &[&m3]).await.unwrap().get(0);
+    assert_eq!(st, "delivered");
+
+    // an agent session token: one tool, send fenced to its live turn, rt.sent written; no resources
+    let (stok, sid) = (pg::token(), "ses_1");
+    db.execute("UPDATE rt.agent SET token = $2, session_id = $3 WHERE tenant = $1 AND name = 'bot'", &[&tenant, &stok, &sid]).await.unwrap();
+    assert_eq!(names(&m.rpc(Some(&stok), "tools/list", json!({})).await.1), ["send"]);
+    let (err, r) = m.tool(&stok, "send", json!({"to": "alice", "body": "no turn"})).await;
+    assert!(err && r.as_str().unwrap().contains("no live turn"), "{r}");
+    // the synthetic lease has a live owner (a runtime sharing this database would otherwise sweep it as an orphan)
+    let owner = format!("test-{tenant}");
+    db.execute("INSERT INTO rt.runtime (id) VALUES ($1)", &[&owner]).await.unwrap();
+    let turn: i64 = db
+        .query_one(
+            "INSERT INTO rt.turn (tenant, agent, harness, model, session_id, from_msg_id, to_msg_id, lease_until, owner) VALUES ($1, 'bot', 'h', 'm', $2, $3, $3, now() + interval '60 s', $4) RETURNING id",
+            &[&tenant, &sid, &hello, &owner],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let (err, r) = m.tool(&stok, "send", json!({"to": "alice", "body": "answer", "reply_to": hello})).await;
+    assert!(!err, "{r}");
+    let sent: i64 = db.query_one("SELECT count(*) FROM rt.sent WHERE turn_id = $1", &[&turn]).await.unwrap().get(0);
+    assert_eq!(sent, 1);
+    let thread: String = db.query_one("SELECT thread FROM rt.message WHERE id = $1", &[&r["id"].as_i64().unwrap()]).await.unwrap().get(0);
+    assert_eq!(thread, format!("arun-bot-{hello}"), "a thread-less send is threaded by its span");
+    let (_, v) = m.rpc(Some(&stok), "resources/read", json!({"uri": "rt://agent/bot"})).await;
+    assert_eq!(v["error"]["code"], -32601);
+    let (_, v) = m.rpc(Some(&stok), "tools/call", json!({"name": "receive", "arguments": {}})).await;
+    assert_eq!(v["error"]["code"], -32602, "an agent has no receive");
+
+    // the record as resources: a turn with its steps, and an agent's turns paged by id
+    db.execute("INSERT INTO rt.step (turn_id, seq, kind, content, update) VALUES ($1, 1, 'tool', 'send', '{\"status\": \"completed\"}'), ($1, 2, 'response', 'Done.', NULL)", &[&turn]).await.unwrap();
+    let t = m.read(&tok_a, &format!("rt://turn/{turn}")).await.unwrap();
+    assert_eq!((t["agent"].as_str(), t["live"].as_bool(), t["steps"].as_array().unwrap().len()), (Some("bot"), Some(true), 2));
+    assert_eq!(t["steps"][0]["update"]["status"], "completed");
+    let turns = m.read(&tok_a, "rt://agent/bot/turns?limit=1").await.unwrap();
+    assert_eq!((turns["turns"].as_array().unwrap().len(), turns["next_before"].as_i64()), (1, Some(turn)));
+    let older = m.read(&tok_a, &format!("rt://agent/bot/turns?before={turn}")).await.unwrap();
+    assert_eq!(older["turns"].as_array().unwrap().len(), 0);
+    assert!(m.read(&tok_b, &format!("rt://turn/{turn}")).await.is_ok(), "B is in the same tenant and may read the record");
+    let other_tenant_tok = format!("c_{}", pg::token());
+    db.execute("INSERT INTO rt.client (tenant, name, token) VALUES ($1, 'X', $2)", &[&format!("{tenant}_other"), &other_tenant_tok]).await.unwrap();
+    assert!(m.read(&other_tenant_tok, &format!("rt://turn/{turn}")).await.is_err(), "another tenant cannot read the turn");
+    assert!(m.read(&other_tenant_tok, "rt://agent/bot").await.is_err());
+
+    // retire: the row goes, the name becomes the retiring client's, its pending mail is now receivable
+    db.execute("UPDATE rt.turn SET ended_at = now(), stop_reason = 'end_turn' WHERE id = $1", &[&turn]).await.unwrap();
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "retire": true})).await;
+    assert!(!err && r["retired"] == true, "{r}");
+    assert!(r["pending_mail_now_yours"].as_i64().unwrap() >= 3, "{r}");
+    let (err, _) = m.tool(&tok_a, "send", json!({"from": "bot", "to": "alice", "body": "bot is a name of A now"})).await;
+    assert!(!err);
+    let (_, r) = m.tool(&tok_a, "receive", json!({})).await;
+    assert!(r["messages"].as_array().unwrap().iter().any(|x| x["to"] == "bot"), "{r}");
+    // and A may make bot an agent again (its own name); B may not
+    let (err, _) = m.tool(&tok_b, "agent", json!({"name": "bot", "charter": "c", "harness": "h", "model": "m"})).await;
+    assert!(err);
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "charter": "c", "harness": "h", "model": "m"})).await;
+    assert!(!err && r["created"] == true, "{r}");
+
+    // an agent belongs to the client that made it (pass 14): B makes X; A may neither change nor retire it; B may
+    let (err, _) = m.tool(&tok_b, "agent", json!({"name": "x", "charter": "c", "harness": "h", "model": "m"})).await;
+    assert!(!err);
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "x", "charter": "taken over"})).await;
+    assert!(err && r.as_str().unwrap().contains("another client"), "{r}");
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "x", "retire": true})).await;
+    assert!(err && r.as_str().unwrap().contains("another client"), "{r}");
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "x", "servers": [{"name": "mine", "url": "https://93.184.216.34/"}]})).await;
+    assert!(err, "{r}");
+    let charter: String = db.query_one("SELECT charter FROM rt.agent WHERE tenant = $1 AND name = 'x'", &[&tenant]).await.unwrap().get(0);
+    assert_eq!(charter, "c");
+    let (err, r) = m.tool(&tok_b, "agent", json!({"name": "x", "retire": true})).await;
+    assert!(!err && r["retired"] == true, "{r}");
+    // an operator-made row (no client) is nobody's to change or retire until the operator assigns a client
+    db.execute("INSERT INTO rt.agent (tenant, name, charter, harness, model) VALUES ($1, 'op', 'c', 'h', 'm')", &[&tenant]).await.unwrap();
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "op", "model": "m9"})).await;
+    assert!(err && r.as_str().unwrap().contains("operator"), "{r}");
+    let (err, _) = m.tool(&tok_b, "agent", json!({"name": "op", "retire": true})).await;
+    assert!(err);
+    db.execute("UPDATE rt.agent SET client = 'A' WHERE tenant = $1 AND name = 'op'", &[&tenant]).await.unwrap();
+    let (err, _) = m.tool(&tok_a, "agent", json!({"name": "op", "model": "m9"})).await;
+    assert!(!err, "assigned by the operator, A may change it");
+
+    // teardown
+    for sql in [
+        "DELETE FROM rt.sent WHERE turn_id IN (SELECT id FROM rt.turn WHERE tenant = $1)",
+        "DELETE FROM rt.step WHERE turn_id IN (SELECT id FROM rt.turn WHERE tenant = $1)",
+        "DELETE FROM rt.turn WHERE tenant = $1",
+        "DELETE FROM rt.message WHERE tenant = $1",
+        "DELETE FROM rt.client_name WHERE tenant = $1",
+        "DELETE FROM rt.agent WHERE tenant = $1",
+        "DELETE FROM rt.client WHERE tenant = $1 OR tenant = $1 || '_other'",
+        "DELETE FROM rt.runtime WHERE id = 'test-' || $1",
+    ] {
+        db.execute(sql, &[&tenant]).await.unwrap();
+    }
+}

@@ -1,0 +1,31 @@
+[package]
+name = "arun"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.88"
+description = "agents-runtime: a wire, a record, and bodies on demand for swarms of agents (MCP in, ACP down)"
+license = "MIT"
+repository = "https://github.com/Umair444/agents-runtime"
+homepage = "https://umair444.github.io/agents-runtime/"
+readme = "README.md"
+keywords = ["agents", "mcp", "acp", "runtime", "swarm"]
+categories = ["asynchronous"]
+
+[[bin]]
+name = "arun"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "sync", "time", "signal"] }
+tokio-postgres = { version = "0.7", features = ["with-serde_json-1", "with-chrono-0_4"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

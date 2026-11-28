@@ -1,0 +1,47 @@
+{
+ "opencode": {
+  "argv": [
+   "opencode",
+   "acp"
+  ],
+  "env": {
+   "HOME": "/var/lib/arun/opencode-home",
+   "OPENCODE_MODEL": "openai/gpt-5.4-nano"
+  },
+  "pass": [
+   "OPENAI_API_KEY"
+  ],
+  "model_via": "fixed",
+  "_note": "opencode gates models on its own catalog: declare the model in its config under this HOME. streams: true (default)."
+ },
+ "dsh": {
+  "argv": [
+   "dsh",
+   "--profile",
+   "acp",
+   "--patch",
+   "/etc/arun/dsh-acp.yml"
+  ],
+  "env": {
+   "HOME": "/var/lib/arun/dsh-home",
+   "PATH": "/usr/local/bin:/usr/bin:/bin"
+  },
+  "pass": [
+   "OPENAI_API_KEY"
+  ],
+  "model_via": "option",
+  "streams": false,
+  "_note": "DeepSeek Harness takes the model per session through ACP's config option; it emits no session/update mid-turn, so its lease follows the ceiling only."
+ },
+ "claude": {
+  "argv": [
+   "claude-agent-acp"
+  ],
+  "env": {
+   "HOME": "/home/<the login's owner>"
+  },
+  "pass": [],
+  "model_via": "fixed",
+  "_note": "a subscription login is a HOME directory, not a key: this harness runs as that HOME."
+ }
+}
