@@ -102,12 +102,21 @@ impl Pool {
         let spec = self.specs.get(&key.harness).ok_or_else(|| format!("no harness spec '{}'", key.harness))?;
         let mut env: Vec<(String, String)> = spec.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         // a credentialed process gets the gateway and a token in place of any key; the key never enters it
+        // a fresh home per process whenever the spec names `{home}`: nothing a previous run stored (a key, a login)
+        // can reach this one. In gateway mode the harness's config and key file are written into it (gateway_files).
+        let wants_home = spec.env.values().any(|v| v.contains("{home}")) || !spec.gateway_files.is_empty();
+        let h = std::path::Path::new(cwd).parent().unwrap_or(std::path::Path::new(cwd)).join(".homes").join(&crate::pg::token()[..16]);
         let mut home: Option<std::path::PathBuf> = None;
+        if wants_home {
+            std::fs::create_dir_all(&h).map_err(|e| format!("home: {e}"))?;
+            for (_, v) in env.iter_mut() {
+                *v = v.replace("{home}", &h.to_string_lossy());
+            }
+            home = Some(h.clone());
+        }
         let gw_token = match (&self.gateway, key.credential.is_empty()) {
             (Some((url, _)), false) if !spec.gateway.is_empty() => {
                 let token = format!("{}{}", crate::gateway::TOKEN_PREFIX, crate::pg::token());
-                // a fresh home per process: nothing a previous run stored (a key, a login) can reach this one
-                let h = std::path::Path::new(cwd).parent().unwrap_or(std::path::Path::new(cwd)).join(".homes").join(&token[2..18]);
                 let fill = |v: &str| v.replace("{url}", url).replace("{token}", &token).replace("{home}", &h.to_string_lossy()).replace("{model}", &key.model);
                 std::fs::create_dir_all(&h).map_err(|e| format!("home: {e}"))?;
                 for (path, content) in &spec.gateway_files {
@@ -121,12 +130,7 @@ impl Pool {
                 for (k, v) in &spec.gateway {
                     env.push((k.clone(), fill(v)));
                 }
-                for (k, v) in env.iter_mut() {
-                    if k != "PATH" && spec.env.contains_key(k) {
-                        *v = v.replace("{home}", &h.to_string_lossy());   // the spec's own env may name the ephemeral home too
-                    }
-                }
-                home = Some(h);
+                home = Some(h.clone());
                 Some(token)
             }
             (_, false) => return Err(format!("agent credential set but harness '{}' has no gateway mapping or no gateway runs", key.harness)),
