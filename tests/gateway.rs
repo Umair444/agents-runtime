@@ -175,10 +175,39 @@ async fn metering_attribution_and_caps() {
     db.execute("UPDATE rt.gateway_token SET revoked_at = now() WHERE token = $1", &[&token]).await.unwrap();
     assert_eq!(call(&gw, &token, &chat).await.0, 401);
 
+    // the bypass predicate on rows (review L1/M1): two live turns of one (tenant, harness, model) in two processes;
+    // the gateway saw a shared call from process A only. A is clean; B bypassed. Then the check with a dead connection
+    // fails CLOSED: B-like text naming the failed check, and an alert row for the span's sender.
+    db.execute("DELETE FROM rt.call WHERE tenant = $1", &[&tenant]).await.unwrap();
+    db.execute("DELETE FROM rt.turn WHERE tenant = $1", &[&tenant]).await.unwrap();
+    db.execute("INSERT INTO rt.message (tenant, from_agent, to_agent, body) VALUES ($1, 'alice', 'bot', 'q1'), ($1, 'bob', 'bot2', 'q2')", &[&tenant]).await.unwrap();
+    let (m1, m2): (i64, i64) = {
+        let r = db.query("SELECT id FROM rt.message WHERE tenant = $1 ORDER BY id", &[&tenant]).await.unwrap();
+        (r[0].get(0), r[1].get(0))
+    };
+    let ta: i64 = db.query_one("INSERT INTO rt.turn (tenant, agent, harness, model, from_msg_id, to_msg_id, lease_until, owner, harness_pgid) VALUES ($1, 'bot', 'h', 'm', $2, $2, now() + interval '60 s', $3, 5001) RETURNING id", &[&tenant, &m1, &owner]).await.unwrap().get(0);
+    let tb: i64 = db.query_one("INSERT INTO rt.turn (tenant, agent, harness, model, from_msg_id, to_msg_id, lease_until, owner, harness_pgid) VALUES ($1, 'bot2', 'h', 'm', $2, $2, now() + interval '60 s', $3, 5002) RETURNING id", &[&tenant, &m2, &owner]).await.unwrap().get(0);
+    db.execute("INSERT INTO rt.call (tenant, pool, harness, model, credential, turn_id, shared, path, status, tokens_in, tokens_out, pgid) VALUES ($1, 'shared', 'h', 'm', 'key1', NULL, true, '/v1/chat/completions', 200, 11, 4, 5001)", &[&tenant]).await.unwrap();
+    assert_eq!(arun::dispatch::bypass_check(&db, ta, 1, 15).await, None, "A's process made the shared call: clean");
+    let b = arun::dispatch::bypass_check(&db, tb, 1, 15).await.expect("B's process made no call: bypass");
+    assert!(b.contains("no gateway call at all"), "{b}");
+    arun::dispatch::alert_bypass(&db, &tenant, "bot2", tb, "key1", m2, m2, &b).await;
+    let (err, alerts): (String, i64) = {
+        let r = db.query_one("SELECT error, (SELECT count(*) FROM rt.message WHERE tenant = $1 AND from_agent = 'arun' AND to_agent = 'bob' AND thread = 'arun-bypass-bot2' AND reply_to = $2) FROM rt.turn WHERE id = $3", &[&tenant, &m2, &tb]).await.unwrap();
+        (r.get(0), r.get(1))
+    };
+    assert!(err.starts_with("BYPASS") && alerts == 1, "{err} / {alerts}");
+    // M1: a check that cannot run fails closed
+    let dead = pg::connect(&dsn).await.unwrap();
+    let _ = dead.batch_execute("BEGIN; SELECT 1/0").await;   // an aborted transaction: every statement after it fails
+    let m = arun::dispatch::bypass_check(&dead, ta, 1, 15).await.expect("a check that cannot run fails closed");
+    assert!(m.contains("could not read rt.call"), "{m}");
+
     for sql in [
         "DELETE FROM rt.call WHERE tenant = $1",
         "DELETE FROM rt.gateway_token WHERE tenant = $1",
         "DELETE FROM rt.turn WHERE tenant = $1",
+        "DELETE FROM rt.message WHERE tenant = $1",
         "DELETE FROM rt.agent WHERE tenant = $1",
         "DELETE FROM rt.credential WHERE tenant = $1",
         "DELETE FROM rt.runtime WHERE id = 'test-' || $1",

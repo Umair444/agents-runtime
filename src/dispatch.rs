@@ -285,51 +285,14 @@ async fn turn(cfg: Cfg, pool: Arc<Pool>, c: Claim, _permit: OwnedSemaphorePermit
             match close_ok(&cfg.dsn, &c, &stop, usage.clone(), &session).await {
                 Ok(true) => {
                     eprintln!("turn {}: {} on {}/{}: {stop}, {n} steps, {:.1}s", c.turn_id, c.agent, c.key.harness, c.key.model, t0.elapsed().as_secs_f64());
-                    // the bypass belt (review K2): a credentialed turn that produced model output without ONE gateway
-                    // call reached a model by another route; the gateway cannot stop that (egress rules can), but it is
-                    // never silent
+                    // the bypass belt (review K2/L1/M1): a credentialed turn that produced model output without a gateway
+                    // call its own process made reached a model by another route; the gateway cannot stop that (egress rules
+                    // can), but it is never silent, and a check that cannot run fails closed
                     if !c.key.credential.is_empty() && (n > 0 || usage.is_some()) {
                         if let Ok(db) = pg::connect(&cfg.dsn).await {
-                            // calls attributed to this turn, or recorded as SHARED by this turn's OWN process while it ran (two live
-                            // turns in one process cannot be told apart: the stated attribution limit, not a bypass; a sibling
-                            // process's calls credit nothing here, review L1)
-                            let (calls, metered): (i64, i64) = db
-                                .query_one(
-                                    "SELECT count(*), coalesce(sum(coalesce(c.tokens_in, 0) + coalesce(c.tokens_out, 0)), 0)::bigint FROM rt.call c, rt.turn t \
-                                     WHERE t.id = $1 AND c.status < 400 AND (c.turn_id = t.id \
-                                        OR (c.shared AND c.turn_id IS NULL AND c.tenant = t.tenant AND c.pgid = t.harness_pgid AND c.at BETWEEN t.started_at AND coalesce(t.ended_at, now()) + interval '5 seconds'))",
-                                    &[&c.turn_id],
-                                )
-                                .await
-                                .map(|r| (r.get(0), r.get(1)))
-                                .unwrap_or_else(|e| {
-                                    eprintln!("turn {}: bypass check could not read rt.call: {}", c.turn_id, e.as_db_error().map(|d| d.message().to_string()).unwrap_or_else(|| e.to_string()));   // a silent detector is no detector
-                                    (-1, 0)
-                                });
-                            // (review K2a) a turn with no gateway call, or one whose harness-reported usage exceeds what the gateway
-                            // metered by a quarter (estimates are bytes/4), reached a model the gateway did not see
                             let reported = usage.as_ref().map(|u| u.input + u.output).unwrap_or(0);
-                            let why = if calls < 0 {
-                                // (review M1) a check that cannot run fails CLOSED: the turn is marked and the sender told, same as a hit
-                                Some("the bypass check itself could not read rt.call (see the runtime log); treat this turn as unmetered".to_string())
-                            } else if calls == 0 {
-                                Some(format!("no gateway call at all ({n} steps, harness-reported {reported} tokens)"))
-                            } else if metered > 0 && reported > metered + metered / 4 {
-                                Some(format!("harness-reported {reported} tokens against {metered} metered by the gateway over {calls} call(s)"))
-                            } else {
-                                None
-                            };
-                            if let Some(why) = why {
-                                let note = format!("BYPASS: the harness reached a model by another route: {why}");
-                                let _ = db.execute("UPDATE rt.turn SET error = $2 WHERE id = $1", &[&c.turn_id, &note]).await;
-                                // (review K2b) a containment breach is said on the wire, to whoever sent the span, like a quarantine
-                                let _ = db
-                                    .execute(
-                                        "INSERT INTO rt.message (tenant, from_agent, to_agent, thread, reply_to, body) \
-                                         SELECT DISTINCT $1::text, 'arun', m.from_agent, 'arun-bypass-' || $2::text, $3::bigint, $4::text FROM rt.message m WHERE m.tenant = $1 AND m.to_agent = $2 AND m.id BETWEEN $3 AND $5::bigint AND m.from_agent <> 'arun'",
-                                        &[&c.key.tenant, &c.agent, &c.lo, &format!("{note} (agent {}, rt.turn {}, credential '{}'). Its reply, if any, was produced outside the gateway: unmetered, uncapped, and sent to a provider the credential does not name.", c.agent, c.turn_id, c.key.credential), &c.hi],
-                                    )
-                                    .await;
+                            if let Some(note) = bypass_check(&db, c.turn_id, n, reported).await {
+                                alert_bypass(&db, &c.key.tenant, &c.agent, c.turn_id, &c.key.credential, c.lo, c.hi, &note).await;
                                 eprintln!("turn {}: {}: {note} (credential '{}'; containment: egress rules on the harness process)", c.turn_id, c.agent, c.key.credential);
                             }
                         }
@@ -703,4 +666,47 @@ pub fn proc_starttime(pid: i32) -> Option<i64> {
     let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let after = &s[s.rfind(')')? + 2..];
     after.split_whitespace().nth(19)?.parse().ok()
+}
+
+/// The bypass predicate (review K2/L1/M1), on rows alone so it can be tested without a harness. `steps` and
+/// `reported` are what the harness produced; the calls counted are those attributed to the turn, plus calls recorded
+/// as SHARED by the turn's OWN process while it ran (two live turns in one process cannot be told apart). Returns the
+/// reason when the turn reached a model the gateway did not see, or when the check itself could not run (fail closed).
+pub async fn bypass_check(db: &pg::Client, turn_id: i64, steps: i32, reported: i64) -> Option<String> {
+    let r = db
+        .query_one(
+            "SELECT count(*), coalesce(sum(coalesce(c.tokens_in, 0) + coalesce(c.tokens_out, 0)), 0)::bigint FROM rt.call c, rt.turn t \
+             WHERE t.id = $1 AND c.status < 400 AND (c.turn_id = t.id \
+                OR (c.shared AND c.turn_id IS NULL AND c.tenant = t.tenant AND c.pgid = t.harness_pgid AND c.at BETWEEN t.started_at AND coalesce(t.ended_at, now()) + interval '5 seconds'))",
+            &[&turn_id],
+        )
+        .await;
+    let (calls, metered): (i64, i64) = match r {
+        Ok(row) => (row.get(0), row.get(1)),
+        Err(e) => {
+            let msg = e.as_db_error().map(|d| d.message().to_string()).unwrap_or_else(|| e.to_string());
+            eprintln!("turn {turn_id}: bypass check could not read rt.call: {msg}");
+            return Some(format!("BYPASS: the bypass check itself could not read rt.call ({msg}); treat this turn as unmetered"));
+        }
+    };
+    if calls == 0 {
+        Some(format!("BYPASS: the harness reached a model by another route: no gateway call at all ({steps} steps, harness-reported {reported} tokens)"))
+    } else if metered > 0 && reported > metered + metered / 4 {
+        Some(format!("BYPASS: the harness reached a model by another route: harness-reported {reported} tokens against {metered} metered by the gateway over {calls} call(s)"))
+    } else {
+        None
+    }
+}
+
+/// A containment breach is said on the wire, to whoever sent the span, like a quarantine (review K2b), and on the turn.
+pub async fn alert_bypass(db: &pg::Client, tenant: &str, agent: &str, turn_id: i64, credential: &str, lo: i64, hi: i64, note: &str) {
+    let _ = db.execute("UPDATE rt.turn SET error = $2 WHERE id = $1", &[&turn_id, &note]).await;
+    let body = format!("{note} (agent {agent}, rt.turn {turn_id}, credential '{credential}'). Its reply, if any, was produced outside the gateway: unmetered, uncapped, and sent to a provider the credential does not name.");
+    let _ = db
+        .execute(
+            "INSERT INTO rt.message (tenant, from_agent, to_agent, thread, reply_to, body) \
+             SELECT DISTINCT $1::text, 'arun', m.from_agent, 'arun-bypass-' || $2::text, $3::bigint, $4::text FROM rt.message m WHERE m.tenant = $1 AND m.to_agent = $2 AND m.id BETWEEN $3 AND $5::bigint AND m.from_agent <> 'arun'",
+            &[&tenant, &agent, &lo, &body, &hi],
+        )
+        .await;
 }
