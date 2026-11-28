@@ -86,7 +86,36 @@ async fn the_client_contract() {
 
     // a client sees three tools; an agent session sees one
     let names = |v: &Value| v["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
-    assert_eq!(names(&m.rpc(Some(&tok_a), "tools/list", json!({})).await.1), ["send", "receive", "agent"]);
+    assert_eq!(names(&m.rpc(Some(&tok_a), "tools/list", json!({})).await.1), ["send", "receive", "credential", "agent"]);
+
+    // credential: write-only, owned by the storing client, never readable
+    let (err, r) = m.tool(&tok_a, "credential", json!({"name": "openai", "base_url": "https://api.openai.com", "secret": "sk-test-not-real", "daily_token_cap": 1000})).await;
+    assert!(!err && r["stored"] == true, "{r}");
+    let (err, r) = m.tool(&tok_b, "credential", json!({"name": "openai", "base_url": "https://api.openai.com", "secret": "other"})).await;
+    assert!(err && r.as_str().unwrap().contains("another client"), "{r}");
+    let (_, r) = m.tool(&tok_a, "credential", json!({"name": "openai", "base_url": "https://api.openai.com", "secret": "sk-test-rotated"})).await;
+    assert_eq!(r["replaced"], true);
+    let stored: String = db.query_one("SELECT secret FROM rt.credential WHERE tenant = $1 AND name = 'openai'", &[&tenant]).await.unwrap().get(0);
+    assert_eq!(stored, "sk-test-rotated");
+    let (_, v) = m.rpc(Some(&tok_a), "resources/list", json!({})).await;
+    assert!(!v.to_string().contains("sk-test"), "no resource carries a secret");
+    let (err, _) = m.tool(&tok_a, "credential", json!({"name": "bad", "base_url": "ftp://x", "secret": "s"})).await;
+    assert!(err);
+    let (err, r) = m.tool(&tok_a, "credential", json!({"name": "loop", "base_url": "http://127.0.0.1:9/", "secret": "s"})).await;
+    assert!(err && r.as_str().unwrap().contains("private"), "{r}");
+    // binding a credential to an agent: mine yes, another client's no, the operator's only if shared
+    db.execute("INSERT INTO rt.credential (tenant, name, base_url, secret) VALUES ($1, 'house', 'https://api.openai.com', 's')", &[&tenant]).await.unwrap();
+    let (err, _) = m.tool(&tok_a, "agent", json!({"name": "cbot", "charter": "c", "harness": "nowhere", "model": "m", "credential": "openai"})).await;
+    assert!(!err);
+    let (err, r) = m.tool(&tok_b, "agent", json!({"name": "cbot2", "charter": "c", "harness": "nowhere", "model": "m", "credential": "openai"})).await;
+    assert!(err && r.as_str().unwrap().contains("another client"), "{r}");
+    let (err, r) = m.tool(&tok_b, "agent", json!({"name": "cbot2", "charter": "c", "harness": "nowhere", "model": "m", "credential": "house"})).await;
+    assert!(err && r.as_str().unwrap().contains("not shared"), "{r}");
+    db.execute("UPDATE rt.credential SET shared = true WHERE tenant = $1 AND name = 'house'", &[&tenant]).await.unwrap();
+    let (err, _) = m.tool(&tok_b, "agent", json!({"name": "cbot2", "charter": "c", "harness": "nowhere", "model": "m", "credential": "house"})).await;
+    assert!(!err);
+    let (err, r) = m.tool(&tok_b, "agent", json!({"name": "cbot3", "charter": "c", "harness": "nowhere", "model": "m", "credential": "nope"})).await;
+    assert!(err && r.as_str().unwrap().contains("no such credential"), "{r}");
 
     // agent(): create, then read it as a resource (no token in the view); a new agent needs a body
     let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "charter": "You are bot.", "harness": "nowhere", "model": "m1"})).await;
@@ -259,6 +288,9 @@ async fn the_client_contract() {
         "DELETE FROM rt.turn WHERE tenant = $1",
         "DELETE FROM rt.message WHERE tenant = $1",
         "DELETE FROM rt.client_name WHERE tenant = $1",
+        "DELETE FROM rt.call WHERE tenant = $1",
+        "DELETE FROM rt.gateway_token WHERE tenant = $1",
+        "DELETE FROM rt.credential WHERE tenant = $1",
         "DELETE FROM rt.agent WHERE tenant = $1",
         "DELETE FROM rt.client WHERE tenant = $1 OR tenant = $1 || '_other'",
         "DELETE FROM rt.runtime WHERE id = 'test-' || $1",

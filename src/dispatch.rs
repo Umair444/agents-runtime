@@ -49,6 +49,7 @@ struct Claim {
 pub async fn run(cfg: Cfg, pool: Arc<Pool>) {
     let sem = Arc::new(Semaphore::new(cfg.slots));
     let live: Live = Arc::default();
+    let skipped: Skipped = Arc::default();
     let mut db = loop {
         match pg::connect(&cfg.dsn).await {
             Ok(c) => break c,
@@ -80,7 +81,7 @@ pub async fn run(cfg: Cfg, pool: Arc<Pool>) {
         }
     });
     loop {
-        if let Err(e) = tick(&mut db, &cfg, &pool, &sem, &live).await {
+        if let Err(e) = tick(&mut db, &cfg, &pool, &sem, &live, &skipped).await {
             eprintln!("dispatch: {e}");
             if let Ok(c) = pg::connect(&cfg.dsn).await {
                 db = c;
@@ -90,7 +91,10 @@ pub async fn run(cfg: Cfg, pool: Arc<Pool>) {
     }
 }
 
-async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaphore>, live: &Live) -> Result<(), pg::Error> {
+/// (tenant/agent/harness) combinations this runtime has said it cannot serve, so the log says it once
+type Skipped = Arc<std::sync::Mutex<std::collections::HashSet<String>>>;
+
+async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaphore>, live: &Live, skipped: &Skipped) -> Result<(), pg::Error> {
     // 0. self-orphan sweep (review T1): my open leases whose task no longer exists end as 'infra' (not the message's fault)
     let mine: Vec<i64> = db.query("SELECT id FROM rt.turn WHERE owner = $1 AND ended_at IS NULL", &[&cfg.owner]).await?.iter().map(|r| r.get(0)).collect();
     let dead: Vec<i64> = {
@@ -133,6 +137,32 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
     if !orphans.is_empty() {
         eprintln!("dispatch: {} orphaned lease(s) ended, their harness groups killed", orphans.len());
     }
+    // 1b. a dead runtime's processes, lease or no lease (review J1): PDEATHSIG reaches only the direct child, idle
+    //     processes have no lease, and a surviving gateway-mode binary would keep a live token
+    let dead_procs = db
+        .query(
+            "SELECT p.owner, p.pgid, p.starttime FROM rt.proc p WHERE p.owner <> $2 \
+               AND NOT EXISTS (SELECT 1 FROM rt.runtime r WHERE r.id = p.owner AND r.heartbeat_at > now() - make_interval(secs => $1))",
+            &[&orphan_s, &cfg.owner],
+        )
+        .await?;
+    for r in &dead_procs {
+        let (owner, pgid, start): (String, i32, Option<i64>) = (r.get(0), r.get(1), r.get(2));
+        if pgid > 1 {
+            let safe = match proc_starttime(pgid) {
+                None => true,
+                Some(now_start) => Some(now_start) == start,
+            };
+            if safe {
+                unsafe { libc::kill(-pgid, libc::SIGKILL) };
+            }
+        }
+        db.execute("UPDATE rt.gateway_token SET revoked_at = now() WHERE owner = $1 AND pgid = $2 AND revoked_at IS NULL", &[&owner, &pgid]).await?;
+        db.execute("DELETE FROM rt.proc WHERE owner = $1 AND pgid = $2", &[&owner, &pgid]).await?;
+    }
+    if !dead_procs.is_empty() {
+        eprintln!("dispatch: dead runtime left {} harness group(s): killed, their gateway tokens revoked", dead_procs.len());
+    }
     let free = sem.available_permits() as i64;
     if free == 0 {
         return Ok(());
@@ -144,7 +174,7 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
             "WITH inbox AS ( \
                SELECT tenant, to_agent, min(id) AS lo, max(id) AS hi FROM rt.message \
                WHERE status = 'pending' GROUP BY tenant, to_agent) \
-             SELECT a.tenant, a.name, a.harness, a.model, a.pool, i.lo, i.hi, a.turn_token_cap \
+             SELECT a.tenant, a.name, a.harness, a.model, a.pool, i.lo, i.hi, a.turn_token_cap, a.credential \
              FROM inbox i JOIN rt.agent a ON a.tenant = i.tenant AND a.name = i.to_agent \
              WHERE NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.ended_at IS NULL) \
                AND NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.stop_reason = 'infra' AND t.ended_at > now() - interval '30 seconds') \
@@ -157,20 +187,37 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
         let (tenant, agent, harness, model, pname): (String, String, String, String, String) = (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4));
         let (lo, hi): (i64, i64) = (r.get(5), r.get(6));
         let token_cap: Option<i64> = r.get(7);
+        let credential: String = r.get(8);
+        // a harness this runtime lacks may exist on another runtime sharing the database: the row is left for it, and
+        // said once per agent, not once per poll
         if !pool.has(&harness) {
-            eprintln!("dispatch: {agent}: no harness '{harness}' configured; skipped");
+            if skipped.lock().unwrap().insert(format!("{tenant}/{agent}/{harness}")) {
+                eprintln!("dispatch: {agent}: no harness '{harness}' configured here; its mail waits for a runtime that has it");
+            }
+            continue;
+        }
+        if !credential.is_empty() && !pool.gated(&harness) {
+            if skipped.lock().unwrap().insert(format!("{tenant}/{agent}/{harness}/{credential}")) {
+                eprintln!("dispatch: {agent}: credential '{credential}' needs a gateway and a harness with a gateway mapping; its mail waits");
+            }
             continue;
         }
         // attempts are keyed on the span's START: the oldest pending id holds still while attempts fail (review Q1)
-        let attempts: i64 = tx
-            .query_one(
-                "SELECT count(*) FROM rt.turn WHERE tenant = $1 AND agent = $2 AND from_msg_id = $3 AND stop_reason IN ('expired','error','timeout')",
-                &[&tenant, &agent, &lo],
-            )
-            .await?
-            .get(0);
-        if attempts >= cfg.max_attempts {
-            quarantine(&tx, &tenant, &agent, &harness, &model, lo, hi, attempts).await?;
+        // attempts on this span: a model/harness failure counts once; an `infra` failure (ours, or a provider error the
+        // harness surfaced as one) counts a third, so a span that fails the same way every 30 s is still given up, at
+        // 3 × max_attempts, instead of being retried forever (the proof run that found this retried 8 times)
+        let (attempts, infra): (i64, i64) = {
+            let r = tx
+                .query_one(
+                    "SELECT count(*) FILTER (WHERE stop_reason IN ('expired','error','timeout')), count(*) FILTER (WHERE stop_reason = 'infra') \
+                     FROM rt.turn WHERE tenant = $1 AND agent = $2 AND from_msg_id = $3",
+                    &[&tenant, &agent, &lo],
+                )
+                .await?;
+            (r.get(0), r.get(1))
+        };
+        if attempts >= cfg.max_attempts || infra >= 3 * cfg.max_attempts {
+            quarantine(&tx, &tenant, &agent, &harness, &model, lo, hi, attempts + infra).await?;
             continue;
         }
         let lease_s = cfg.lease.as_secs_f64();
@@ -182,7 +229,7 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
             )
             .await?
             .get(0);
-        claims.push(Claim { turn_id: id, token_cap, key: ProcKey { tenant, pool: pname, harness, model }, agent, lo, hi });
+        claims.push(Claim { turn_id: id, token_cap, key: ProcKey { tenant, pool: pname, harness, model, credential }, agent, lo, hi });
     }
     tx.commit().await?;
     for c in claims {
@@ -255,6 +302,10 @@ async fn turn(cfg: Cfg, pool: Arc<Pool>, c: Claim, _permit: OwnedSemaphorePermit
         }
         Err((reason, detail)) => {
             if let Ok(db) = pg::connect(&cfg.dsn).await {
+                // an attempt the GATEWAY stopped (a 402 on this turn) is a budget stop, never an attempt against the span
+                let refused: i64 = db.query_one("SELECT count(*) FROM rt.call WHERE turn_id = $1 AND status = 402", &[&c.turn_id]).await.map(|r| r.get(0)).unwrap_or(0);
+                let reason = if refused > 0 && reason != "budget" { "budget" } else { reason };
+                let detail = if refused > 0 { format!("{detail}; the gateway refused {refused} call(s) with 402") } else { detail.clone() };
                 let _ = db
                     .execute("UPDATE rt.turn SET ended_at = now(), stop_reason = $2, error = $3 WHERE id = $1 AND ended_at IS NULL", &[&c.turn_id, &reason, &detail])
                     .await;
@@ -296,10 +347,10 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim) -> Result<TurnOk, (&
         .map_err(|e| ("infra", format!("read prior sends: {e}")))?;
     // identity is the row: charter and memory are text on rt.agent, never a path (a client without a filesystem is a client)
     let who = db
-        .query_one("SELECT charter, memory, servers FROM rt.agent WHERE tenant = $1 AND name = $2", &[&c.key.tenant, &c.agent])
+        .query_one("SELECT charter, memory, servers, session_id FROM rt.agent WHERE tenant = $1 AND name = $2", &[&c.key.tenant, &c.agent])
         .await
         .map_err(|e| ("infra", format!("read agent: {e}")))?;
-    let (charter, memory, servers): (String, Option<String>, Option<Value>) = (who.get(0), who.get(1), who.get(2));
+    let (charter, memory, servers, expected): (String, Option<String>, Option<Value>, Option<String>) = (who.get(0), who.get(1), who.get(2), who.get(3));
     let ws = cfg.workspaces.join(&c.agent);
     std::fs::create_dir_all(&ws).map_err(|e| ("infra", format!("workspace: {e}")))?;
     let ws = ws.to_string_lossy().into_owned();
@@ -308,7 +359,7 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim) -> Result<TurnOk, (&
     // id is recorded beside it once known, and a send is fenced to that pair (review Q3)
     let token = pg::token();
     let (proc_, sid, in_flight, created) = pool
-        .session_with(&c.key, &c.agent, &ws, &token, servers.as_ref(), || async {
+        .session_with(&c.key, &c.agent, &ws, &token, servers.as_ref(), expected.as_deref(), || async {
             db.execute("UPDATE rt.agent SET token = $3, session_id = NULL WHERE tenant = $1 AND name = $2", &[&c.key.tenant, &c.agent, &token])
                 .await
                 .map(|_| ())
@@ -387,13 +438,14 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim) -> Result<TurnOk, (&
                     .query_opt(
                         "UPDATE rt.turn SET heartbeat_at = now(), \
                            lease_until = CASE WHEN $4 THEN least(now() + make_interval(secs => $2), started_at + make_interval(secs => $3)) ELSE lease_until END \
-                         WHERE id = $1 AND ended_at IS NULL RETURNING lease_until < now()",
+                         WHERE id = $1 AND ended_at IS NULL RETURNING lease_until < now(), coalesce(spent, 0)",
                         &[&turn_id, &lease_s, &ceiling_s, &advanced],
                     )
                     .await;
                 let verdict = match r {
                     Ok(None) => Some("ended elsewhere"),
                     Ok(Some(row)) if row.get::<_, bool>(0) => Some("lease expired"),
+                    Ok(Some(row)) if cap.map_or(false, |c| row.get::<_, i64>(1) as u64 > c) => Some("budget"),   // what the gateway attributed
                     Ok(Some(_)) => None,
                     Err(_) => None, // a DB blip is not a fence; the next beat decides
                 };
@@ -584,7 +636,7 @@ async fn close_ok(dsn: &str, c: &Claim, stop: &str, usage: Option<Usage>, sessio
 }
 
 /// Field 22 of /proc/<pid>/stat: the process start time in clock ticks since boot; the identity of a pid across reuse.
-fn proc_starttime(pid: i32) -> Option<i64> {
+pub fn proc_starttime(pid: i32) -> Option<i64> {
     let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let after = &s[s.rfind(')')? + 2..];
     after.split_whitespace().nth(19)?.parse().ok()

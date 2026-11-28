@@ -23,6 +23,17 @@ pub struct HarnessSpec {
     /// does the harness emit session/update mid-turn? false = its lease follows the ceiling only (review S1)
     #[serde(default = "default_true")]
     pub streams: bool,
+    /// how this harness is pointed at the gateway: env vars with `{url}` (the gateway's base, e.g. http://host:8480)
+    /// and `{token}` (the process's gateway token) substituted, e.g. {"OPENAI_BASE_URL": "{url}/v1", "OPENAI_API_KEY": "{token}"}.
+    /// Used only for an agent with a credential; such a process gets NO `pass` keys. Absent = the harness cannot be gated.
+    #[serde(default)]
+    pub gateway: HashMap<String, String>,
+    /// files written into the process's EPHEMERAL home before spawn, path → content, both templated with `{home}`
+    /// (the fresh per-process directory), `{token}`, `{url}` and `{model}`; mode 0600. For harnesses that read their
+    /// key from a file rather than the environment (Codex: `{home}/.codex/auth.json`), and for configs that must
+    /// point at the gateway (opencode: its provider baseURL). The home dies with the process.
+    #[serde(default)]
+    pub gateway_files: HashMap<String, String>,
 }
 fn default_true() -> bool {
     true
@@ -37,6 +48,8 @@ pub struct ProcKey {
     pub pool: String,
     pub harness: String,
     pub model: String,
+    /// the rt.credential this process calls the model with through the gateway; "" = the key in the process (`pass`)
+    pub credential: String,
 }
 
 pub struct Sess {
@@ -49,17 +62,29 @@ pub struct Proc {
     pub client: Client,
     /// agent → its session in this process
     pub sessions: Mutex<HashMap<String, Sess>>,
+    /// the ephemeral home of a gateway-mode process; removed when the process is dropped
+    pub home: Option<std::path::PathBuf>,
 }
 
 pub struct Pool {
     specs: HashMap<String, HarnessSpec>,
     procs: Mutex<HashMap<ProcKey, Arc<Proc>>>,
     hub_url: String,
+    /// (gateway base url, dsn): set when the runtime runs a gateway; a credentialed agent's process is spawned against it
+    gateway: Option<(String, String)>,
+    /// this runtime's id: stamped on gateway tokens so attribution never crosses hosts, and on rt.proc rows
+    owner: String,
+    dsn: String,
 }
 
 impl Pool {
-    pub fn new(specs: HashMap<String, HarnessSpec>, hub_url: String) -> Self {
-        Pool { specs, procs: Mutex::default(), hub_url }
+    pub fn new(specs: HashMap<String, HarnessSpec>, hub_url: String, gateway: Option<(String, String)>, owner: String, dsn: String) -> Self {
+        Pool { specs, procs: Mutex::default(), hub_url, gateway, owner, dsn }
+    }
+
+    /// Can this harness run with its key held by the gateway?
+    pub fn gated(&self, harness: &str) -> bool {
+        self.gateway.is_some() && self.specs.get(harness).map_or(false, |s| !s.gateway.is_empty())
     }
 
     pub fn has(&self, harness: &str) -> bool {
@@ -76,11 +101,44 @@ impl Pool {
         }
         let spec = self.specs.get(&key.harness).ok_or_else(|| format!("no harness spec '{}'", key.harness))?;
         let mut env: Vec<(String, String)> = spec.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-        for k in &spec.pass {
-            if let Ok(v) = std::env::var(k) {
-                env.push((k.clone(), v));
+        // a credentialed process gets the gateway and a token in place of any key; the key never enters it
+        let mut home: Option<std::path::PathBuf> = None;
+        let gw_token = match (&self.gateway, key.credential.is_empty()) {
+            (Some((url, _)), false) if !spec.gateway.is_empty() => {
+                let token = format!("{}{}", crate::gateway::TOKEN_PREFIX, crate::pg::token());
+                // a fresh home per process: nothing a previous run stored (a key, a login) can reach this one
+                let h = std::path::Path::new(cwd).parent().unwrap_or(std::path::Path::new(cwd)).join(".homes").join(&token[2..18]);
+                let fill = |v: &str| v.replace("{url}", url).replace("{token}", &token).replace("{home}", &h.to_string_lossy()).replace("{model}", &key.model);
+                std::fs::create_dir_all(&h).map_err(|e| format!("home: {e}"))?;
+                for (path, content) in &spec.gateway_files {
+                    let path = std::path::PathBuf::from(fill(path));
+                    if let Some(d) = path.parent() {
+                        std::fs::create_dir_all(d).map_err(|e| format!("home: {e}"))?;
+                    }
+                    std::fs::write(&path, fill(content)).map_err(|e| format!("home file {}: {e}", path.display()))?;
+                    let _ = std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600));
+                }
+                for (k, v) in &spec.gateway {
+                    env.push((k.clone(), fill(v)));
+                }
+                for (k, v) in env.iter_mut() {
+                    if k != "PATH" && spec.env.contains_key(k) {
+                        *v = v.replace("{home}", &h.to_string_lossy());   // the spec's own env may name the ephemeral home too
+                    }
+                }
+                home = Some(h);
+                Some(token)
             }
-        }
+            (_, false) => return Err(format!("agent credential set but harness '{}' has no gateway mapping or no gateway runs", key.harness)),
+            _ => {
+                for k in &spec.pass {
+                    if let Ok(v) = std::env::var(k) {
+                        env.push((k.clone(), v));
+                    }
+                }
+                None
+            }
+        };
         if let Some(name) = spec.model_via.strip_prefix("env:") {
             env.push((name.to_string(), key.model.clone()));
         }
@@ -88,13 +146,36 @@ impl Pool {
             env.push(("PATH".into(), std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into())));
         }
         let client = Client::spawn(&spec.argv, cwd, &env, acp::allow_once).await?;
+        // the process is on record before it serves anything: a successor runtime finds it here, lease or no lease (review J1)
+        {
+            let pgid = client.pid().map(|p| p as i32).unwrap_or(0);
+            let start = crate::dispatch::proc_starttime(pgid);
+            let db = crate::pg::connect(&self.dsn).await.map_err(|e| format!("rt.proc: db: {e}"))?;
+            db.execute(
+                "INSERT INTO rt.proc (owner, pgid, starttime, tenant, pool, harness, model, token) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (owner, pgid) DO UPDATE SET starttime = EXCLUDED.starttime, token = EXCLUDED.token",
+                &[&self.owner, &pgid, &start, &key.tenant, &key.pool, &key.harness, &key.model, &gw_token],
+            )
+            .await
+            .map_err(|e| format!("rt.proc: {e}"))?;
+        }
+        if let (Some(token), Some((_, dsn))) = (&gw_token, &self.gateway) {
+            // the token is usable only once this row exists; recorded with the process group it was minted for
+            let db = crate::pg::connect(dsn).await.map_err(|e| format!("gateway token: db: {e}"))?;
+            let pgid = client.pid().map(|p| p as i32);
+            db.execute(
+                "INSERT INTO rt.gateway_token (token, tenant, pool, harness, model, credential, pgid, owner) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                &[token, &key.tenant, &key.pool, &key.harness, &key.model, &key.credential, &pgid, &self.owner],
+            )
+            .await
+            .map_err(|e| format!("gateway token: {e}"))?;
+        }
         eprintln!(
             "pool: {}/{} up for {}:{} (loadSession={}, mcp={})",
             key.harness, key.model, key.tenant, key.pool,
             client.caps.get("loadSession").and_then(Value::as_bool).unwrap_or(false),
             client.caps.get("mcpCapabilities").map(|m| m.to_string()).unwrap_or_default()
         );
-        let p = Arc::new(Proc { client, sessions: Mutex::default() });
+        let p = Arc::new(Proc { client, sessions: Mutex::default(), home });
         // a second task may have raced us: keep the first, drop ours
         let mut procs = self.procs.lock().await;
         Ok(procs.entry(key.clone()).or_insert(p).clone())
@@ -102,17 +183,24 @@ impl Pool {
 
     /// The agent's session in its process, created on first use. `on_create` runs (and must succeed) before a new
     /// session is opened: that is where the token the session will present is recorded. Returns (proc, sessionId, created_now).
-    pub async fn session_with<F, Fut>(&self, key: &ProcKey, agent: &str, workspace: &str, token: &str, servers: Option<&Value>, on_create: F) -> acp::Result<(Arc<Proc>, String, Arc<std::sync::atomic::AtomicBool>, bool)>
+    pub async fn session_with<F, Fut>(&self, key: &ProcKey, agent: &str, workspace: &str, token: &str, servers: Option<&Value>, expected: Option<&str>, on_create: F) -> acp::Result<(Arc<Proc>, String, Arc<std::sync::atomic::AtomicBool>, bool)>
     where
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = std::result::Result<(), String>>,
     {
         let p = self.proc_for(key, workspace).await?;
-        if let Some(s) = p.sessions.lock().await.get(agent) {
-            if s.in_flight.load(std::sync::atomic::Ordering::Acquire) {
-                return Err("session busy: a previous prompt is still in flight".into());
+        {
+            let mut sessions = p.sessions.lock().await;
+            if let Some(s) = sessions.get(agent) {
+                if s.in_flight.load(std::sync::atomic::Ordering::Acquire) {
+                    return Err("session busy: a previous prompt is still in flight".into());
+                }
+                // the agent row names the session it expects (NULL after agent() changed servers/body): any other is stale
+                if expected == Some(s.id.as_str()) {
+                    return Ok((p.clone(), s.id.clone(), s.in_flight.clone(), false));
+                }
+                sessions.remove(agent);
             }
-            return Ok((p.clone(), s.id.clone(), s.in_flight.clone(), false));
         }
         on_create().await?;
         let mcp = mcp_servers(&self.hub_url, token, servers);
@@ -135,7 +223,17 @@ impl Pool {
     /// Kill a process whose harness stopped answering; its sessions are rebuilt on demand.
     pub async fn drop_proc(&self, key: &ProcKey) {
         if let Some(p) = self.procs.lock().await.remove(key) {
+            let pgid = p.client.pid().map(|x| x as i32);
             p.client.kill();
+            if let Some(h) = &p.home {
+                let _ = std::fs::remove_dir_all(h);
+            }
+            if let Some(pgid) = pgid {
+                if let Ok(db) = crate::pg::connect(&self.dsn).await {
+                    let _ = db.execute("UPDATE rt.gateway_token SET revoked_at = now() WHERE pgid = $1 AND owner = $2 AND revoked_at IS NULL", &[&pgid, &self.owner]).await;
+                    let _ = db.execute("DELETE FROM rt.proc WHERE owner = $1 AND pgid = $2", &[&self.owner, &pgid]).await;
+                }
+            }
         }
     }
 }

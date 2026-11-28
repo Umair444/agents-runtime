@@ -2,6 +2,7 @@
 //! hub; the runtime speaks ACP to harnesses; Postgres underneath is the implementation.
 pub mod acp;
 pub mod dispatch;
+pub mod gateway;
 pub mod hub;
 pub mod pg;
 pub mod pool;

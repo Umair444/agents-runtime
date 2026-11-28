@@ -2,7 +2,7 @@
 project = "agents-runtime"
 author = "agents-runtime contributors"
 copyright = "2026, agents-runtime contributors"
-release = "1.0"
+release = "1.1"
 extensions = ["myst_parser", "sphinx.ext.autosectionlabel"]
 myst_enable_extensions = ["colon_fence", "deflist", "fieldlist", "tasklist"]
 myst_heading_anchors = 3

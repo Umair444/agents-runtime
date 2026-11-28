@@ -135,3 +135,73 @@ CREATE TABLE IF NOT EXISTS rt.runtime (
   started_at   timestamptz NOT NULL DEFAULT now(),
   heartbeat_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- ── gateway (1.1, additive) ─────────────────────────────────────────────────────────────────────────────────────────
+-- A model credential a client brought. The secret never leaves this table except on the wire to its provider: the
+-- harness process sees a gateway token, never the key. Plaintext at rest in 1.1 (encryption at rest is roadmap).
+-- base_url: the provider's OpenAI-compatible root (https://api.openai.com). daily_token_cap: input+output per UTC day.
+CREATE TABLE IF NOT EXISTS rt.credential (
+  tenant          text NOT NULL,
+  name            text NOT NULL,
+  base_url        text NOT NULL,
+  secret          text NOT NULL,
+  daily_token_cap bigint,
+  client          text,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant, name)
+);
+
+-- The token a harness PROCESS presents to the gateway as its "API key". Minted at spawn for one (tenant, pool,
+-- harness, model, credential) process; pgid ties it to the live turns it serves.
+CREATE TABLE IF NOT EXISTS rt.gateway_token (
+  token      text PRIMARY KEY,
+  tenant     text NOT NULL,
+  pool       text NOT NULL,
+  harness    text NOT NULL,
+  model      text NOT NULL,
+  credential text NOT NULL,
+  pgid       int,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  revoked_at timestamptz
+);
+
+-- One row per model call through the gateway. turn_id is set when exactly one live turn was running in the calling
+-- process (attribution is exact per process always, per turn only then; `shared` says it was ambiguous).
+CREATE TABLE IF NOT EXISTS rt.call (
+  id         bigserial PRIMARY KEY,
+  tenant     text NOT NULL,
+  pool       text NOT NULL,
+  harness    text NOT NULL,
+  model      text NOT NULL,
+  credential text NOT NULL,
+  turn_id    bigint REFERENCES rt.turn (id),
+  shared     boolean NOT NULL DEFAULT false,
+  path       text NOT NULL,
+  status     int,
+  tokens_in  bigint,
+  tokens_out bigint,
+  at         timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS rt_call_day ON rt.call (tenant, credential, at);
+CREATE INDEX IF NOT EXISTS rt_call_turn ON rt.call (turn_id);
+-- running input+output tokens of a live turn as the GATEWAY saw them; the heartbeat's cap check reads it
+ALTER TABLE rt.turn ADD COLUMN IF NOT EXISTS spent bigint;
+ALTER TABLE rt.gateway_token ADD COLUMN IF NOT EXISTS owner text;        -- the runtime that minted it (attribution never crosses hosts)
+ALTER TABLE rt.call ADD COLUMN IF NOT EXISTS estimated boolean NOT NULL DEFAULT false;   -- usage not reported by the provider: bytes/4
+ALTER TABLE rt.credential ADD COLUMN IF NOT EXISTS shared boolean NOT NULL DEFAULT false;   -- an operator-stored key every client of the tenant may bind; NULL client without it = operator-only
+
+-- Every harness process a runtime spawned (review J1): processes outlive turns, so a dead runtime's IDLE processes
+-- have no lease to find them by. A successor kills each group here (by starttime, against pid reuse), revokes its
+-- gateway token and deletes the row. Deleted by the owner itself when it drops the process.
+CREATE TABLE IF NOT EXISTS rt.proc (
+  owner      text   NOT NULL,
+  pgid       int    NOT NULL,
+  starttime  bigint,
+  tenant     text   NOT NULL,
+  pool       text   NOT NULL,
+  harness    text   NOT NULL,
+  model      text   NOT NULL,
+  token      text,
+  started_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (owner, pgid)
+);

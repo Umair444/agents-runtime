@@ -2,10 +2,12 @@
 //!   arun migrate                 apply sql/rt.sql (idempotent)
 //!   arun run                     the dispatcher and the hub in one process
 //!   arun hub                     the hub alone
-//!   arun client <tenant> <name>  mint a client token (printed once, never stored in clear anywhere else)
+//!   arun gateway                 the model gateway alone (it also runs inside `arun run` when ARUN_GATEWAY is set)
+//!   arun client <tenant> <name>  mint a client token (printed once)
+//!   arun credential <tenant> <name> <base_url> [daily_token_cap]   store a provider key read from STDIN
 //! Configuration is the environment (see `Cfg::from_env`).
 
-use arun::{dispatch, hub, pg, pool};
+use arun::{dispatch, gateway, hub, pg, pool};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,6 +18,8 @@ const SCHEMA: &str = include_str!("../sql/rt.sql");
 struct Cfg {
     dsn: String,
     hub_addr: String,
+    /// the gateway's listen address; unset = no gateway, credentialed agents are skipped
+    gateway_addr: Option<String>,
     harnesses: PathBuf,
     allow_private_servers: bool,
     dispatch: dispatch::Cfg,
@@ -32,6 +36,7 @@ impl Cfg {
         Ok(Cfg {
             dsn: dsn.clone(),
             hub_addr,
+            gateway_addr: var("ARUN_GATEWAY"),
             harnesses: PathBuf::from(var("ARUN_HARNESSES").unwrap_or_else(|| home.join("harnesses.json").to_string_lossy().into_owned())),
             allow_private_servers: var("ARUN_ALLOW_PRIVATE_SERVERS").is_some(),
             dispatch: dispatch::Cfg {
@@ -81,6 +86,31 @@ async fn main() {
             println!("{token}");
             eprintln!("arun: client {name} of tenant {tenant}: token printed above (a repeat of this command rotates it)");
         }
+        "credential" => {
+            let (Some(tenant), Some(name), Some(base)) = (args.get(2), args.get(3), args.get(4)) else { die("usage: arun credential <tenant> <name> <base_url> [daily_token_cap|-] [shared]  (the secret is read from stdin)") };
+            let cap: Option<i64> = args.get(5).and_then(|v| v.parse().ok());
+            let shared = args.get(6).map_or(false, |v| v == "shared");
+            let mut secret = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut secret).unwrap_or_else(|e| die(&format!("stdin: {e}")));
+            let secret = secret.trim().to_string();
+            if secret.is_empty() {
+                die("no secret on stdin");
+            }
+            let db = pg::connect(&cfg.dsn).await.unwrap_or_else(|e| die(&format!("db: {e}")));
+            db.execute(
+                "INSERT INTO rt.credential (tenant, name, base_url, secret, daily_token_cap, shared) VALUES ($1, $2, $3, $4, $5, $6) \
+                 ON CONFLICT (tenant, name) DO UPDATE SET base_url = EXCLUDED.base_url, secret = EXCLUDED.secret, daily_token_cap = EXCLUDED.daily_token_cap, shared = EXCLUDED.shared",
+                &[tenant, name, base, &secret, &cap, &shared],
+            )
+            .await
+            .unwrap_or_else(|e| die(&format!("credential: {e}")));
+            eprintln!("arun: credential {name} of tenant {tenant} stored ({} chars, never printed){}", secret.len(), if shared { ", shared with every client of the tenant" } else { ", operator-only until shared" });
+        }
+        "gateway" => {
+            let addr = cfg.gateway_addr.clone().unwrap_or_else(|| "127.0.0.1:8480".into());
+            let l = gateway::bind(&addr).await.unwrap_or_else(|e| die(&format!("gateway: {e}")));
+            gateway::serve(l, Arc::new(gateway::Gateway::new(cfg.dsn.clone()))).await.unwrap_or_else(|e| die(&format!("gateway: {e}")));
+        }
         "hub" => {
             let l = hub::bind(&cfg.hub_addr).await.unwrap_or_else(|e| die(&format!("hub: {e}")));
             hub::serve(l, cfg.hub()).await.unwrap_or_else(|e| die(&format!("hub: {e}")));
@@ -88,7 +118,20 @@ async fn main() {
         "run" => {
             let text = std::fs::read_to_string(&cfg.harnesses).unwrap_or_else(|e| die(&format!("{}: {e}", cfg.harnesses.display())));
             let specs: HashMap<String, pool::HarnessSpec> = serde_json::from_str(&text).unwrap_or_else(|e| die(&format!("harnesses.json: {e}")));
-            let pool = Arc::new(pool::Pool::new(specs, format!("http://{}/mcp", cfg.hub_addr)));
+            let gw = match &cfg.gateway_addr {
+                Some(addr) => {
+                    let l = gateway::bind(addr).await.unwrap_or_else(|e| die(&format!("gateway: {e}")));
+                    let g = Arc::new(gateway::Gateway::new(cfg.dsn.clone()));
+                    tokio::spawn(async move {
+                        if let Err(e) = gateway::serve(l, g).await {
+                            die(&format!("gateway: {e}"));
+                        }
+                    });
+                    Some((format!("http://{addr}"), cfg.dsn.clone()))
+                }
+                None => None,
+            };
+            let pool = Arc::new(pool::Pool::new(specs, format!("http://{}/mcp", cfg.hub_addr), gw, cfg.dispatch.owner.clone(), cfg.dsn.clone()));
             let l = hub::bind(&cfg.hub_addr).await.unwrap_or_else(|e| die(&format!("hub: {e}")));
             let h = cfg.hub();
             tokio::spawn(async move {
@@ -98,7 +141,7 @@ async fn main() {
             });
             dispatch::run(cfg.dispatch, pool).await;
         }
-        _ => die("usage: arun migrate | run | hub | client <tenant> <name>"),
+        _ => die("usage: arun migrate | run | hub | gateway | client <tenant> <name> | credential <tenant> <name> <base_url> [daily_token_cap]"),
     }
 }
 

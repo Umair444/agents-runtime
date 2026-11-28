@@ -25,11 +25,14 @@ pub struct Hub {
     pub ceiling_s: f64,
     /// client `servers` may name loopback / private hosts (review AA3: an SSRF hole on a public runtime). Off by default.
     pub allow_private_servers: bool,
+    /// sends one turn attempt may make before the hub refuses the next (ARUN_TURN_SEND_CAP, default 32)
+    pub send_cap: i64,
 }
 
 impl Hub {
     pub fn new(dsn: String, lease_s: f64, ceiling_s: f64, allow_private_servers: bool) -> Hub {
-        Hub { dsn, idle: tokio::sync::Mutex::new(Vec::new()), lease_s, ceiling_s, allow_private_servers }
+        let send_cap = std::env::var("ARUN_TURN_SEND_CAP").ok().and_then(|v| v.parse().ok()).unwrap_or(32);
+        Hub { dsn, idle: tokio::sync::Mutex::new(Vec::new()), lease_s, ceiling_s, allow_private_servers, send_cap }
     }
 
     async fn db(&self) -> Result<pg::Client, String> {
@@ -170,6 +173,11 @@ pub fn tools_for(p: &Principal) -> Vec<Value> {
                     "after": {"type": "integer", "description": "ack everything with id <= after, then return what follows"},
                     "limit": {"type": "integer", "description": "default 50, max 500"}}}}),
             json!({
+                "name": "credential",
+                "description": "Store a model provider key for your tenant, write-only: it is never readable again, through any tool or resource. Agents whose `credential` names it call the model through the runtime's gateway; the key never enters a harness process. base_url = the provider's OpenAI-compatible root (e.g. https://api.openai.com). daily_token_cap = input+output tokens per UTC day. A repeat replaces the key.",
+                "inputSchema": {"type": "object", "required": ["name", "base_url", "secret"], "properties": {
+                    "name": {"type": "string"}, "base_url": {"type": "string"}, "secret": {"type": "string"}, "daily_token_cap": {"type": "integer"}}}}),
+            json!({
                 "name": "agent",
                 "description": "Create or update an agent in your tenant (the charter is who it is; harness and model are its body). servers = your own MCP servers for it: [{name, url, headers}]. retire = true removes it; its pending mail becomes yours to receive.",
                 "inputSchema": {"type": "object", "required": ["name"], "properties": {
@@ -233,10 +241,11 @@ async fn handle_with(req: &Value, id: &Value, method: &str, token: &str, db: &mu
             let name = p.get("name").and_then(Value::as_str).unwrap_or("");
             let a = p.get("arguments").cloned().unwrap_or(Value::Null);
             let r = match (name, &who) {
-                ("send", Principal::Agent { .. }) => send_agent(db, token, &a, hub.lease_s, hub.ceiling_s).await.map(|m| json!({"id": m})),
+                ("send", Principal::Agent { .. }) => send_agent(db, token, &a, hub.lease_s, hub.ceiling_s, hub.send_cap).await.map(|m| json!({"id": m})),
                 ("send", Principal::Client { tenant, name }) => send_client(db, tenant, name, &a).await,
                 ("receive", Principal::Client { tenant, name }) => receive(db, tenant, name, &a).await,
                 ("agent", Principal::Client { tenant, name }) => agent_put(db, tenant, name, &a, hub.allow_private_servers).await,
+                ("credential", Principal::Client { tenant, name }) => credential_put(db, tenant, name, &a, hub.allow_private_servers).await,
                 _ => return rpc_err(&id, -32602, "unknown tool"),
             };
             tool_result(&id, r)
@@ -271,7 +280,7 @@ fn arg_str<'a>(a: &'a Value, k: &str) -> Option<&'a str> {
 
 /// Token → (tenant, agent, live turn); then one row on the wire and one in rt.sent under the agent's live turn, in
 /// one transaction. The agent's `from` is its identity; it cannot be anything else.
-async fn send_agent(db: &mut pg::Client, token: &str, a: &Value, lease_s: f64, ceiling_s: f64) -> Result<i64, String> {
+async fn send_agent(db: &mut pg::Client, token: &str, a: &Value, lease_s: f64, ceiling_s: f64, send_cap: i64) -> Result<i64, String> {
     let to = arg_str(a, "to").ok_or("to is required")?;
     let body = arg_str(a, "body").ok_or("body is required")?;
     let reply_to = a.get("reply_to").and_then(Value::as_i64);
@@ -334,6 +343,12 @@ async fn send_agent(db: &mut pg::Client, token: &str, a: &Value, lease_s: f64, c
     }
     if let Some(r) = reply_to {
         check_reply_to(&tx, &tenant, r).await?;
+    }
+    // a send storm (measured: one turn sent "f1" 50 times until its lease expired) is cut at a per-attempt count
+    let sent: i64 = tx.query_one("SELECT count(*) FROM rt.sent WHERE turn_id = $1", &[&turn_id]).await.map_err(|e| e.to_string())?.get(0);
+    if sent >= send_cap {
+        tx.rollback().await.map_err(|e| e.to_string())?;
+        return Err(format!("this turn has sent {sent} messages, its limit; end the turn"));
     }
     let msg_id: i64 = tx
         .query_one(
@@ -516,6 +531,20 @@ async fn agent_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Value, a
         None | Some(Value::Null) => None,
         Some(v) => Some(check_servers(v, allow_private)?),
     };
+    // a credential is usable by the client that stored it, or by every client if the operator stored it SHARED; an
+    // operator credential that is not shared is nobody's to bind (review G4/H2, same polarity as agents)
+    if let Some(cred) = arg_str(a, "credential") {
+        let row = tx
+            .query_opt("SELECT client, shared FROM rt.credential WHERE tenant = $1 AND name = $2", &[&tenant, &cred])
+            .await
+            .map_err(|e| e.to_string())?;
+        match row.map(|r| (r.get::<_, Option<String>>(0), r.get::<_, bool>(1))) {
+            None => return Err(format!("credential {cred}: no such credential in your tenant")),
+            Some((Some(c), _)) if c != client => return Err(format!("credential {cred} belongs to another client of this tenant")),
+            Some((None, false)) => return Err(format!("credential {cred} was stored by the operator and is not shared")),
+            _ => {}
+        }
+    }
     let cap = a.get("turn_token_cap").and_then(Value::as_i64);
     let exists = made_by.is_some();
     if !exists {
@@ -533,8 +562,9 @@ async fn agent_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Value, a
         tx.execute(
             "UPDATE rt.agent SET charter = coalesce($3, charter), memory = coalesce($4, memory), harness = coalesce($5, harness), model = coalesce($6, model), \
                                  credential = coalesce($7, credential), pool = coalesce($8, pool), turn_token_cap = coalesce($9, turn_token_cap), servers = coalesce($10, servers), \
-                                 client = coalesce(client, $11) \
-             WHERE tenant = $1 AND name = $2",
+                                 client = coalesce(client, $11), \
+                                 session_id = CASE WHEN $5::text IS NOT NULL OR $6::text IS NOT NULL OR $7::text IS NOT NULL OR $8::text IS NOT NULL OR $10::jsonb IS NOT NULL THEN NULL ELSE session_id END \
+             WHERE tenant = $1 AND name = $2",   // a changed body or servers ends the current session: the next turn opens a new one
             &[&tenant, &name, &arg_str(a, "charter"), &arg_str(a, "memory"), &arg_str(a, "harness"), &arg_str(a, "model"), &arg_str(a, "credential"), &arg_str(a, "pool"), &cap, &servers, &client],
         )
         .await
@@ -544,6 +574,34 @@ async fn agent_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Value, a
     tx.execute("DELETE FROM rt.client_name WHERE tenant = $1 AND name = $2", &[&tenant, &name]).await.map_err(|e| e.to_string())?;
     tx.commit().await.map_err(|e| e.to_string())?;
     Ok(json!({"name": name, "created": !exists}))
+}
+
+/// A client's provider key: stored for the gateway, never read back. Owned by the client that stored it.
+async fn credential_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Value, allow_private: bool) -> Result<Value, String> {
+    let name = arg_str(a, "name").ok_or("name is required")?;
+    let base = arg_str(a, "base_url").ok_or("base_url is required")?;
+    let secret = arg_str(a, "secret").ok_or("secret is required")?;
+    // the same host rule as servers (review G5): the gateway would read an internal service's answers back to the agent
+    check_servers(&json!([{"name": name, "url": base}]), allow_private)?;
+    let cap = a.get("daily_token_cap").and_then(Value::as_i64);
+    let owner: Option<Option<String>> = db
+        .query_opt("SELECT client FROM rt.credential WHERE tenant = $1 AND name = $2", &[&tenant, &name])
+        .await
+        .map_err(|e| e.to_string())?
+        .map(|r| r.get(0));
+    match &owner {
+        Some(Some(c)) if c != client => return Err(format!("credential {name} belongs to another client of this tenant")),
+        Some(None) => return Err(format!("credential {name} was stored by the operator")),
+        _ => {}
+    }
+    db.execute(
+        "INSERT INTO rt.credential (tenant, name, base_url, secret, daily_token_cap, client) VALUES ($1, $2, $3, $4, $5, $6) \
+         ON CONFLICT (tenant, name) DO UPDATE SET base_url = EXCLUDED.base_url, secret = EXCLUDED.secret, daily_token_cap = EXCLUDED.daily_token_cap",
+        &[&tenant, &name, &base, &secret, &cap, &client],
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(json!({"name": name, "stored": true, "replaced": owner.is_some()}))
 }
 
 /// `servers` is an array of {name, url, headers?}; every url is http(s) and, unless the operator allows it, names no
@@ -686,7 +744,7 @@ mod tests {
         assert_eq!(a.iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), ["send"]);
         assert!(a[0]["inputSchema"]["properties"].get("from").is_none());
         let c = tools_for(&Principal::Client { tenant: "t".into(), name: "c".into() });
-        assert_eq!(c.iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), ["send", "receive", "agent"]);
+        assert_eq!(c.iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), ["send", "receive", "credential", "agent"]);
         assert_eq!(c[0]["inputSchema"]["required"], json!(["from", "to", "body"]));
     }
 
