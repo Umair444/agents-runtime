@@ -70,7 +70,7 @@ Same task, N sessions concurrently in one server process, gpt-5.4-nano. RSS is t
 | opencode `serve` (HTTP) | 243 | 482 | 485 | 542 | 859 | 954 | 50/50 | about 6.5 MB |
 | Claude Code | no server mode | | | | | | | about 340 MB (one CLI process per session) |
 
-Resident cost per session is the RSS after the N=50 batch minus idle RSS, divided by 50: what a session keeps after its turn. The DSH figure of about 0.4 MB comes from 332 and 312 MB readings in the notes, which are not the idle and peak columns above. The other two figures are 315 minus 123 (Codex) and 571 minus 244 (opencode).
+Resident cost per session is the RSS after the N=50 batch minus idle RSS, divided by 50: what a session keeps after its turn. The DSH figure of about 0.4 MB comes from 332 and 312 MB readings, which are not the idle and peak columns above. The other two figures are 315 minus 123 (Codex) and 571 minus 244 (opencode).
 
 Limits of this table:
 
@@ -218,12 +218,75 @@ The 1.0 wake sample is 6 spans, too few to call p90 and max stable.
 
 The harness move, two agents in one process and S3 were not rerun. Their v0 verdicts stand. The reworded retry prompt was not re-measured as a separate test.
 
+## arun 1.1: proofs from a fresh clone
+
+All rows ran on 2026-11-28 on the lab machine. The first table ran from a fresh clone of the public 1.0.0 repository against a fresh database. Rows marked "working tree" ran on the 1.1 working tree, release build, lab database. Each ran once (N=1) unless stated.
+
+### Fresh-clone proofs
+
+| Proof | Result | Evidence |
+|---|---|---|
+| Clone, `cargo build --release`, `cargo test` (18 unit tests and the hub contract test), `arun migrate` | PASS | exit codes and test output |
+| opencode: one message, one reply ("Earth") through the hub's `send` | PASS, 8 s | reply row on `rt.message` |
+| Claude Code through claude-agent-acp: same message, reply "Earth" | PASS, 20 s | `rt.step` rows show it reached the hub's `send` through its own tool search (`mcp__wire__send`) |
+| Codex through codex-acp, gpt-5.4-nano | FAIL | nano rejects Codex's `tool_search` tool with a 400. The error was classed `infra` and retried every 30 s, 8 times, and never quarantined. Fixed in 1.1: `infra` failures count at 3 times `max_attempts`. |
+| Codex through codex-acp, gpt-5.4-mini, through the gateway (working tree) | PASS | reply "Au". See the gateway table. |
+| A live client MCP server attached with `agent(servers=...)` | FAIL, then PASS | First run: the agent's existing harness session was reused, so the new servers never attached. Fixed in 1.1: an `agent()` update that changes the body or `servers` clears `session_id`, and the pool drops a session the row does not name. Rerun on the working tree: the step row is `wallet-app_payment_confirm`; the client server's log shows the call with the client-issued bearer; `rt://agent` shows headers as `***`. |
+| `kill -9` mid-turn, from the clone | PASS | the file was written with the run's mtime; W1 still applies to the answer |
+| Quarantine (poison span), from the clone | PASS | alert row to the sender with `reply_to` set |
+| Hub contract test, from the clone | PASS | all arms |
+
+### Faults the proofs found
+
+The earlier results did not see these.
+
+- **opencode fell back to its own free provider.** Its log in the isolated home shows `providerID=opencode modelID=big-pickle` for 303 of 684 stream events across the day's runs. The other 381 were `openai gpt-5.4-nano`. So some earlier "opencode on nano" rows were served by opencode's built-in model. Token and latency numbers for opencode taken before this are re-graded as mechanics-only: they measure the runtime's behaviour, not gpt-5.4-nano. Which of the opencode rows above were affected was not separated out, so treat all of them as mechanics-only. 1.1 pins the model and disables the built-in provider in a per-process config. The real containment is an egress rule on the harness process.
+- **Codex reads its key only from `auth.json`.** A real key sat in `auth.json` in its home from an earlier benchmark, and Codex used it in preference to its environment. Without the file it says "Authentication required". It never reads the key from the environment. 1.1 gives every gateway-mode process a fresh, ephemeral home with the harness's config and key file written there, holding the gateway token. opencode's old home held no key (see K2 below), so the leak class is real for Codex.
+- **A grandchild survives PDEATHSIG.** codex-acp is a node wrapper around a binary. `SIGKILL` of the runtime took the wrapper and left the binary running (ppid 1) with a real key in its environment. 1.1 records every spawned process in `rt.proc`. A successor runtime kills a dead runtime's idle process groups and revokes their tokens.
+- **A send storm.** One opencode turn replied "f1" fifty times until its lease expired. 1.1: the hub refuses the (n+1)th send of an attempt. The cap is `ARUN_TURN_SEND_CAP`, default 32.
+- **A per-poll log line.** A message to an agent whose harness this runtime lacks was re-examined and logged on every poll (every 100 ms). 1.1 logs it once per agent and leaves the row for a runtime that has the harness.
+- **String JSON-RPC ids.** Codex's permission requests carry string ids. The router treated them as notifications and never answered, so every Codex tool call hung until the lease expired (60 s in the gateway run). Fixed and unit-tested. Codex then completed through the gateway in 3 s.
+
+### The gateway, live
+
+The gateway is built. It ran on the working tree, release build, lab database (`lab/gateway_test.sh`, `lab/proc_sweep_test.sh`). N=1 per arm.
+
+| Arm | Result |
+|---|---|
+| opencode through the gateway: custom OpenAI-compatible provider `arun`, pinned to gpt-5.4-nano, `reasoningEffort` none, built-in providers disabled, ephemeral home | PASS. Reply "Au". 3 calls, all attributed to the turn. The gateway metered 17,801 in and 49 out. The harness itself reported 106 input tokens, so the gateway is the billing truth. No real key in the process environment; the gateway token present. |
+| Codex through the gateway: custom `model_provider` in a per-process `config.toml` with `env_key`, gpt-5.4-mini | PASS. Reply "Au". 2 calls attributed, 24,501 in and 103 out. No key in the environment. |
+| `turn_token_cap` 1500 on a six-step task | PASS. The gateway refused 4 calls with 402. The turn ended `budget` ("the gateway refused 4 call(s) with 402"). Spent 9,931 tokens. |
+| A live client MCP server attached by `agent(servers=...)` after the change dropped the session | PASS. Steps `wallet-app_payment_confirm`, then `wire_send`. The client server's log shows the call with the client-issued bearer. Reply "f5". |
+| Sweep of an idle Codex process after the runtime was killed | PASS. `SIGKILL` of the runtime took the wrapper (PDEATHSIG) and left the binary alive. The successor killed the group in 11 s from `rt.proc` and revoked its gateway token. |
+| Totals of the proof day on the lab database | 154 `rt.call` rows, 9 refusals, 421k input tokens metered |
+| Tests | 20 unit tests (`cargo test --lib`, 20 passed). The hub contract test, 20 arms including credential rules. The gateway contract test against a fake upstream: metering, attribution, streaming usage, embeddings, allowlist, traversal, forced model, both caps, revocation. All PASS. |
+
+Cap overshoot. A cap is checked before each call, not after. For sequential calls the design bound is one call over the cap; in general it is calls in flight times the largest call. The 1500 cap was exceeded by far more than that bound suggests: 9,931 tokens were spent. Per-call sizes were not recorded, so the gap is not explained.
+
+The 1.0 bug this exposed: a `budget` stop that never counted as an attempt let the span be retried and burn up to the cap again. 1.1 counts `budget` toward quarantine, so a capped span ends in quarantine and the sender is told.
+
+### Daily cap and bypass detector
+
+Working tree, release build, lab database.
+
+| Arm | Result |
+|---|---|
+| K1: `daily_token_cap` = 1 on the shared credential, two agents, `max_attempts` = 2 | GREEN, twice. Both spans ended `held`. 6 refusals were noted `daily_cap`. 0 quarantined rows. Both messages stayed pending. After the cap was raised, both ran to `end_turn`. A daily cap no longer quarantines healthy mail. |
+| K2: a credentialed turn that reaches a model outside the gateway | NOT PROVEN. The detector (zero gateway calls, or harness-reported usage above the gateway-metered sum by more than a quarter) fired once on a real turn. That was a false positive: two live turns in one process had their calls recorded as `shared` attribution (the stated attribution limit). The detector now counts shared calls of the same process during the turn as seen. The true-bypass arm (opencode on its own free provider) could not complete. That provider answered every call with a stream error during the window, so there was no model output to detect. |
+| The alert on the wire | Built and untested live. A detected turn's error is `BYPASS`, and an `rt.message` from `arun` goes to the span's senders in thread `arun-bypass-<agent>`, with `reply_to` set to the span start. |
+| opencode's key store | Re-graded. Without a key in its environment, opencode in its old home fell back to its free provider, so no key was stored there. |
+
+Stop reasons now include `held`. A daily-cap 402 ends an attempt `held`: it is never counted, the agent is left out of the claim for 10 minutes, and `rt.call.note` is `daily_cap`. A turn-cap 402 ends it `budget`, which counts toward quarantine, and `rt.call.note` is `turn_cap`.
+
+Not rerun for 1.1: the harness move, two agents in one process, and S3.
+
 ## Open problems
 
 | Name | Status |
 |---|---|
-| W1: lost answer after a mid-turn kill | Open. A turn retried after a crash may omit a reply its first attempt only acknowledged. Seen on every kill test (v0, v1, 1.0). The absence is detectable in the record. It is not repaired. |
-| S3: memory does not move | Open. A fact an agent held only in a tool result does not move across harnesses. Three candidates, none built. |
-| Spend: ceiling only until the gateway | Open. Only the turn ceiling (`ARUN_MAX_TURN_S`, default 900) stops a looping agent. The model gateway does not exist. |
-| SSE not built | `resources/subscribe` and the SSE stream are not built. `GET /mcp` returns 405. Additive later. |
+| W1: lost answer after a mid-turn kill | Open, unchanged. A turn retried after a crash may omit a reply its first attempt only acknowledged. Seen on every kill test (v0, v1, 1.0, 1.1 clone). The absence is detectable in the record. It is not repaired. |
+| S3: memory does not move | Open, unchanged. A fact an agent held only in a tool result does not move across harnesses. Three candidates, none built. |
+| Spend | Partly closed. Spend is now metered and capped for agents in gateway mode (turn cap, daily cap). Two limits stand. Attribution: when two live turns of one tenant, harness and model share a process, their calls are recorded as `shared` and not tied to one turn. Egress: nothing stops a harness process from reaching a model directly. An egress rule on the process is the real containment, and the bypass detector only reports. |
+| SSE not built | Open. `resources/subscribe` and the SSE stream are not built. `GET /mcp` returns 405. Additive later. |
 | DNS rebinding | Residual. Client `servers` are checked for private hosts at upsert only. Egress policy on the harness process is the real containment. |
+| K2 arm | To rerun. The true-bypass arm did not complete because the free provider was down. Rerun `lab/caps_bypass_test.sh` when it is up. |

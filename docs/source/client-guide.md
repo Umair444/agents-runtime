@@ -36,7 +36,9 @@ The reply carries `protocolVersion` `2025-06-18`, `capabilities` `{"tools":{},"r
 rpc '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
 ```
 
-A client token sees three tools: `send`, `receive`, `agent`.
+A client token sees four tools, in this order: `send`, `receive`, `credential`, `agent`.
+
+`credential` stores a model provider key for your tenant, write-only (`name`, `base_url`, `secret`, optional `daily_token_cap`). An agent whose `credential` argument names it calls the model through the runtime's gateway, and the key never enters a harness process. The refusal texts and rules are in {doc}`gateway`.
 
 ### Register an agent
 
@@ -270,7 +272,7 @@ This pattern is a design for clients. The runtime does not know about forms. It 
 ## What a client must not expect
 
 - No push. The hub answers POST only, and `GET /mcp` returns 405. There is no server stream, no notification and no resource subscription. Poll `receive`. Poll `rt://turn/{id}` to watch a live turn.
-- No answer for every message. A span whose turns end `expired`, `error` or `timeout` `ARUN_MAX_ATTEMPTS` times (default 3) is quarantined. Its rows are marked delivered with `delivery.quarantined` set to the quarantine turn's id. The sender gets a message from `arun`, thread `arun-quarantine-<agent>`, `reply_to` the first quarantined id, body starting `QUARANTINED:`. Handle that message as the answer.
+- No answer for every message. A span whose turns end `expired`, `error`, `timeout` or `budget` `ARUN_MAX_ATTEMPTS` times (default 3) is quarantined. Its rows are marked delivered with `delivery.quarantined` set to the quarantine turn's id. The sender gets a message from `arun`, thread `arun-quarantine-<agent>`, `reply_to` the first quarantined id, body starting `QUARANTINED:`. Handle that message as the answer.
 - No detection of a lost answer after a mid-turn kill. This is not built. The record shows the turn and its steps. Compare them with what you received.
 - No guarantee against a repeated answer. When a turn is retried on the same span, the hub absorbs the retry's first sends to the same recipient and thread and returns the earlier ids. A model can still send something different, or send nothing, on the retry.
 - No delivery check on `to`. A message to a name nobody owns stays pending.

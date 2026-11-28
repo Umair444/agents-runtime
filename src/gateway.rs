@@ -343,8 +343,8 @@ impl Gateway {
     async fn refuse(&self, db: &pg::Client, who: &Who, turn_id: Option<i64>, shared: bool, path: &str, note: &str) {
         let ok = db
             .execute(
-                "INSERT INTO rt.call (tenant, pool, harness, model, credential, turn_id, shared, path, status, note) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 402, $9)",
-                &[&who.tenant, &who.pool, &who.harness, &who.model, &who.credential, &turn_id, &shared, &path, &note],
+                "INSERT INTO rt.call (tenant, pool, harness, model, credential, turn_id, shared, path, status, note, pgid) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 402, $9, $10)",
+                &[&who.tenant, &who.pool, &who.harness, &who.model, &who.credential, &turn_id, &shared, &path, &note, &who.pgid],
             )
             .await
             .is_ok();
@@ -364,8 +364,8 @@ async fn record_with(db: &pg::Client, who: &Who, turn_id: Option<i64>, shared: b
     };
     let ok = db
         .execute(
-            "INSERT INTO rt.call (tenant, pool, harness, model, credential, turn_id, shared, path, status, tokens_in, tokens_out, estimated) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
-            &[&who.tenant, &who.pool, &who.harness, &who.model, &who.credential, &turn_id, &shared, &path, &(status as i32), &ti, &to, &estimated],
+            "INSERT INTO rt.call (tenant, pool, harness, model, credential, turn_id, shared, path, status, tokens_in, tokens_out, estimated, pgid) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+            &[&who.tenant, &who.pool, &who.harness, &who.model, &who.credential, &turn_id, &shared, &path, &(status as i32), &ti, &to, &estimated, &who.pgid],
         )
         .await
         .is_ok();

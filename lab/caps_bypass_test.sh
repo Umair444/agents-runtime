@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 : "${ARUN_DSN:=$(command grep ^ARUN_DSN= lab/.env | cut -d= -f2-)}"
 HUB=${ARUN_HUB:-127.0.0.1:8471}; GW=${ARUN_GATEWAY:-127.0.0.1:8480}; BIN=target/release/arun
 q() { psql "$ARUN_DSN" -Atqc "$1"; }
-start() { (ARUN_DSN="$ARUN_DSN" ARUN_HOME=lab ARUN_HARNESSES=lab/harnesses.json ARUN_HUB=$HUB ARUN_GATEWAY=$GW ARUN_SLOTS=4 ARUN_LEASE_S=150 ARUN_MAX_TURN_S=300 ARUN_MAX_ATTEMPTS=2 ARUN_POLL_MS=100 ARUN_ORPHAN_S=15 ARUN_ALLOW_PRIVATE_SERVERS=1 setsid nohup $BIN run >> lab/log/arun.log 2>&1 &); }
+start() { (ARUN_DSN="$ARUN_DSN" ARUN_HOME=lab ARUN_HARNESSES=lab/harnesses.json ARUN_HUB=$HUB ARUN_GATEWAY=$GW ARUN_SLOTS=4 ARUN_LEASE_S=60 ARUN_MAX_TURN_S=300 ARUN_MAX_ATTEMPTS=2 ARUN_POLL_MS=100 ARUN_ORPHAN_S=15 ARUN_ALLOW_PRIVATE_SERVERS=1 setsid nohup $BIN run >> lab/log/arun.log 2>&1 &); }
 fuser -k ${HUB##*:}/tcp ${GW##*:}/tcp >/dev/null 2>&1; sleep 0.5; start; sleep 1
 TOK=$(ARUN_DSN="$ARUN_DSN" $BIN client default lab-client 2>/dev/null)
 N=0; rpc() { N=$((N+1)); curl -s -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' "http://$HUB/mcp" -d "{\"jsonrpc\":\"2.0\",\"id\":$N,\"method\":\"$1\",\"params\":$2}"; }
@@ -30,8 +30,9 @@ q "UPDATE rt.credential SET daily_token_cap = NULL WHERE tenant='default' AND na
 q "UPDATE rt.turn SET ended_at = ended_at - interval '11 minutes' WHERE from_msg_id in ($M1,$M2) and stop_reason='held'" >/dev/null
 T0=$(date +%s); until [ "$(q "select count(*) from rt.turn where from_msg_id in ($M1,$M2) and stop_reason='end_turn'")" -ge 2 ] || [ $(( $(date +%s)-T0 )) -gt 150 ]; do sleep 2; done
 echo "  after the cap is raised: $(q "select string_agg(agent||':'||stop_reason, ', ' order by id) from rt.turn where from_msg_id in ($M1,$M2) and id > (select max(id) from rt.turn where from_msg_id in ($M1,$M2) and stop_reason='held')")  → $([ "$(q "select count(*) from rt.turn where from_msg_id in ($M1,$M2) and stop_reason='end_turn'")" -ge 2 ] && echo GREEN || echo RED)"
-echo "=== K2: a harness reaching a model by another route (opencode's own free provider), credentialed agent"
-echo "agent -> opencode-native: $(tool agent '{"name":"probe","harness":"opencode-native","model":"gpt-5.4-nano"}')"
+echo "=== K2: a credentialed harness reaching a model by another route (opencode pointed at a local stub provider, not the gateway)"
+fuser -k 8490/tcp >/dev/null 2>&1; (setsid nohup python3 lab/stub_provider.py 8490 >/dev/null 2>&1 &); sleep 0.5
+echo "agent -> opencode-stub: $(tool agent '{"name":"probe","harness":"opencode-stub","model":"gpt-5.4-nano"}')"
 M3=$(tool send '{"from":"owner","to":"probe","body":"Reply with one word: three","thread":"t-k2"}' | jq -r .id)
 T0=$(date +%s); until [ -n "$(q "select 1 from rt.turn where from_msg_id<=$M3 and to_msg_id>=$M3 and agent='probe' and ended_at is not null")" ] || [ $(( $(date +%s)-T0 )) -gt 200 ]; do sleep 2; done
 TID=$(q "select id from rt.turn where from_msg_id<=$M3 and to_msg_id>=$M3 and agent='probe' order by id desc limit 1")
@@ -39,4 +40,4 @@ echo "  turn $TID: $(q "select stop_reason||' | gateway calls '||(select count(*
 echo "  reply: $(q "select left(body,40) from rt.message where from_agent='probe' and thread='t-k2' order by id desc limit 1")"
 echo "  alert on the wire to the sender: $(q "select left(body,110) from rt.message where from_agent='arun' and to_agent='owner' and thread='arun-bypass-probe' and reply_to=$M3 order by id desc limit 1")"
 echo "  → $(q "select case when error like 'BYPASS%' and exists (select 1 from rt.message where from_agent='arun' and thread='arun-bypass-probe' and reply_to=$M3) then 'GREEN (detected and said on the wire)' else 'RED (silent)' end from rt.turn where id=$TID")"
-q "UPDATE rt.agent SET harness='opencode' WHERE name='probe'" >/dev/null
+q "UPDATE rt.agent SET harness='opencode' WHERE name='probe'" >/dev/null; fuser -k 8490/tcp >/dev/null 2>&1

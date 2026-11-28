@@ -290,18 +290,22 @@ async fn turn(cfg: Cfg, pool: Arc<Pool>, c: Claim, _permit: OwnedSemaphorePermit
                     // never silent
                     if !c.key.credential.is_empty() && (n > 0 || usage.is_some()) {
                         if let Ok(db) = pg::connect(&cfg.dsn).await {
-                            // calls attributed to this turn, or recorded as SHARED by this turn's process while it ran (two live
-                            // turns in one process cannot be told apart: that is the stated attribution limit, not a bypass)
+                            // calls attributed to this turn, or recorded as SHARED by this turn's OWN process while it ran (two live
+                            // turns in one process cannot be told apart: the stated attribution limit, not a bypass; a sibling
+                            // process's calls credit nothing here, review L1)
                             let (calls, metered): (i64, i64) = db
                                 .query_one(
-                                    "SELECT count(*), coalesce(sum(coalesce(tokens_in, 0) + coalesce(tokens_out, 0)), 0)::bigint FROM rt.call c, rt.turn t \
+                                    "SELECT count(*), coalesce(sum(coalesce(c.tokens_in, 0) + coalesce(c.tokens_out, 0)), 0)::bigint FROM rt.call c, rt.turn t \
                                      WHERE t.id = $1 AND c.status < 400 AND (c.turn_id = t.id \
-                                        OR (c.shared AND c.turn_id IS NULL AND c.tenant = t.tenant AND c.harness = t.harness AND c.model = t.model AND c.at BETWEEN t.started_at AND coalesce(t.ended_at, now()) + interval '5 seconds'))",
+                                        OR (c.shared AND c.turn_id IS NULL AND c.tenant = t.tenant AND c.pgid = t.harness_pgid AND c.at BETWEEN t.started_at AND coalesce(t.ended_at, now()) + interval '5 seconds'))",
                                     &[&c.turn_id],
                                 )
                                 .await
                                 .map(|r| (r.get(0), r.get(1)))
-                                .unwrap_or((-1, 0));
+                                .unwrap_or_else(|e| {
+                                    eprintln!("turn {}: bypass check could not read rt.call: {}", c.turn_id, e.as_db_error().map(|d| d.message().to_string()).unwrap_or_else(|| e.to_string()));   // a silent detector is no detector
+                                    (-1, 0)
+                                });
                             // (review K2a) a turn with no gateway call, or one whose harness-reported usage exceeds what the gateway
                             // metered by a quarter (estimates are bytes/4), reached a model the gateway did not see
                             let reported = usage.as_ref().map(|u| u.input + u.output).unwrap_or(0);

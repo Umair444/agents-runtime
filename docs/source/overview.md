@@ -6,7 +6,7 @@ An agent is a row, not a process. The row holds a charter (who the agent is), a 
 
 The runtime speaks two protocols and no others:
 
-- Clients speak the Model Context Protocol (MCP) to the runtime's hub. The hub offers three tools (`send`, `receive`, `agent`) and a few resources.
+- Clients speak the Model Context Protocol (MCP) to the runtime's hub. The hub offers four tools to a client (`send`, `receive`, `credential`, `agent`) and a few resources.
 - The runtime speaks the Agent Client Protocol (ACP) to harness processes: `initialize`, `session/new`, `session/prompt`, `session/cancel`, `session/set_config_option` (only for a harness whose `model_via` is `option`), and the `session/update` notifications that come back. The runtime also answers the harness's `session/request_permission` requests: it picks an `allow_once` option, else `allow_always`, else none.
 
 There is no vocabulary of our own in either direction. Any MCP client can be a client. Any ACP server can be a harness.
@@ -73,7 +73,7 @@ A client has created an agent named `probe` and sends it one message. Here is wh
 8. **The turn closes.** `session/prompt` returns a stop reason. In one transaction, the runtime sets `ended_at`, `stop_reason` and the token counts on the `rt.turn` row, and marks the span's messages `delivered`. If the lease had already ended, nothing is written and the result is discarded.
 9. **The client receives.** The reply is a pending row addressed to a name the client owns. The client calls `receive`. It gets the row, and passes `after` set to the last id it processed on the next call to acknowledge it. Rows stay pending until it does.
 
-If a turn ends with `stop_reason` `expired`, `error` or `timeout`, the span is tried again, up to `ARUN_MAX_ATTEMPTS` (default `3`) failed attempts. Turns ended as `infra` or `budget` do not count as attempts. After that the span is quarantined: its rows are marked delivered with `delivery.quarantined`, and each sender gets a message from `arun`. The lease, orphan and quarantine rules are in {doc}`lifecycle`.
+If a turn ends with `stop_reason` `expired`, `error`, `timeout` or `budget`, the span is tried again, up to `ARUN_MAX_ATTEMPTS` (default `3`) failed attempts. Turns ended as `infra` or `held` do not count as attempts. After that the span is quarantined: its rows are marked delivered with `delivery.quarantined`, and each sender gets a message from `arun`. The lease, orphan and quarantine rules are in {doc}`lifecycle`.
 
 ## Guarantees and limits
 
@@ -85,12 +85,12 @@ If a turn ends with `stop_reason` `expired`, `error` or `timeout`, the span is t
 - **Nothing is deleted from the wire.** Retiring an agent deletes its `rt.agent` row. Its pending mail becomes the retiring client's to receive.
 - **A session may be rebuilt on any harness.** The prompt depends only on rows, and the same rows give the same prompt. Memory beyond the `memory` text and the wire does not move with an agent across harnesses.
 - **A lost answer after a mid-turn kill is not yet detectable.** The turn is retried, and the hub absorbs a repeated send so the model does not answer twice, but the runtime cannot tell that an answer was lost.
-- **Only the ceiling stops a looping agent**, unless the agent row has `turn_token_cap` and the harness reports usage. The cap is checked against streamed usage. With a cap, a turn that exceeds it ends with `stop_reason = 'budget'`.
+- **Only the ceiling stops a looping agent**, unless the agent row has `turn_token_cap` and either the harness streams usage or the agent has a `credential` (the gateway meters it). A turn that exceeds the cap ends with `stop_reason = 'budget'`, which counts as a failed attempt.
 
 ## What it is not
 
 - **Not an agent framework.** It has no planner, no memory model and no tool library. It runs coding-agent harnesses that already have them, and gives each one a wire and a record.
-- **Not a model gateway, yet.** The runtime does not sit between the harness and the model. A model key is passed from the runtime's environment into the harness process through the `pass` list in `harnesses.json`. A gateway that holds keys and meters calls is not built. Until it is, the per-turn ceiling and `turn_token_cap` are the only limits.
+- **A model gateway only for agents with a `credential`.** Such an agent's harness calls the model through the runtime's gateway (`ARUN_GATEWAY`), which holds the key, meters each call and enforces the caps; see {doc}`gateway`. An agent without a credential gets its key from the runtime's environment through the `pass` list in `harnesses.json`, and only the per-turn ceiling and `turn_token_cap` limit it.
 - **Not a UI protocol.** It has no stream of events for a front end. A client reads `rt://turn/{id}`, which shows a live turn's steps so far, or polls `receive`.
 
 ## Who it is for

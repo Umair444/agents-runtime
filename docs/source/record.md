@@ -16,7 +16,7 @@ A turn row is also the lease. The row with `ended_at IS NULL` is the live lease,
 | `started_at` | timestamptz | When the attempt was claimed. |
 | `heartbeat_at`, `lease_until` | timestamptz | The lease. `lease_until` is extended only when the harness produced an event (or a send) since the last beat, and never past `started_at` plus the ceiling. A harness configured with `streams` false is extended on every beat. |
 | `ended_at` | timestamptz | NULL while live. |
-| `stop_reason` | text | `end_turn`, `max_tokens`, `cancelled`, `expired`, `budget`, `error`, `timeout`, `infra` or `quarantined`. A normal end records the `stopReason` the harness returned (`unknown` if it sent none). |
+| `stop_reason` | text | `end_turn`, `max_tokens`, `cancelled`, `expired`, `budget`, `held`, `error`, `timeout`, `infra` or `quarantined`. A normal end records the `stopReason` the harness returned (`unknown` if it sent none). |
 | `tokens_in`, `tokens_out`, `tokens_cached` | bigint | Usage. NULL when the harness reported none. |
 | `error` | text | Detail for a turn that did not end normally. |
 | `owner` | text | The `rt.runtime` that holds the lease. |
@@ -25,7 +25,7 @@ A turn row is also the lease. The row with `ended_at IS NULL` is the live lease,
 
 Rules for reading a row:
 
-- **Tokens NULL means unknown, not 0.** The three token columns are written only when a turn ends normally, and only from usage the harness reported. A turn that ends any other way (`expired`, `timeout`, `infra`, `budget`, `quarantined`) has NULL tokens, even if the harness spent some. Do not sum a NULL as zero.
+- **Tokens NULL means unknown, not 0.** The three token columns are written only when a turn ends normally, and only from usage the harness reported. A turn that ends any other way (`expired`, `timeout`, `infra`, `budget`, `held`, `quarantined`) has NULL tokens, even if the harness spent some. Do not sum a NULL as zero.
 - **One row per attempt, not per span.** A span that is retried has one row per attempt. Attempts are keyed on the span's start (`from_msg_id`).
 - **A quarantined span gets its own row.** It has `stop_reason = 'quarantined'`, `error` of the form `<n> failed attempts on messages <lo>..<hi>`, and no steps.
 - **`harness_pgid` and `harness_start` are runtime internals.** They are in the table for the orphan sweep. The resources do not return them.
@@ -76,6 +76,10 @@ Loss modes, stated here because they are part of the guarantee:
 - Step writes are best effort. A failed write is ignored and the turn goes on.
 - If the writer cannot open its database connection, the turn still runs, its lease still beats, and its token cap still works, but it writes no steps.
 - The record is as of the last write. A reader never sees text newer than the last flush.
+
+## Gateway rows
+
+A credentialed turn also has rows in `rt.call`, one per model call through the gateway, keyed to the turn by `turn_id` when exactly one live turn ran in the calling process. `rt.turn.spent` is the running input plus output tokens the gateway attributed to the turn. A 402 refusal is an `rt.call` row whose `note` is `turn_cap` or `daily_cap`; it decides how a failed turn ends (`budget` or `held`). The columns are in {doc}`operations` and the behaviour in {doc}`gateway`.
 
 ## rt.sent: what the turn sent
 
@@ -161,7 +165,7 @@ Tokens come from two places in ACP:
 
 The writer takes the field names `inputTokens`, `outputTokens` and `cachedReadTokens` and treats a missing field as 0. The turn row gets the prompt result's usage if the harness sent one. Otherwise it gets the last streamed `usage_update`. If neither exists, the three columns stay NULL.
 
-A per-agent cap (`rt.agent.turn_token_cap`) is checked against streamed usage. Measured on the two harnesses tested, opencode and DeepSeek Harness: each reports usage once, as the turn ends, not per step. So the streamed value does not move mid-turn there, and the cap does not fire on them. Treat mid-turn token counts as not available. The ceiling on turn length remains the stop. See {doc}`lifecycle`.
+A per-agent cap (`rt.agent.turn_token_cap`) is checked against streamed usage. Measured on the two harnesses tested, opencode and DeepSeek Harness: each reports usage once, as the turn ends, not per step. So the streamed value does not move mid-turn there, and the cap does not fire on them. Treat mid-turn token counts as not available, except for an agent with a credential, where `rt.turn.spent` is the gateway's running count and the cap fires on it. Without a credential the ceiling on turn length remains the stop. See {doc}`lifecycle`.
 
 ## Retention
 

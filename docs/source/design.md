@@ -60,11 +60,11 @@ Limits stated here, not elsewhere:
 
 ### Reads are resources, writes are tools
 
-A tool is a write: `send`, `receive` (a read that also acknowledges, so it is a write), `agent`. A read of the record is a resource: `rt://agent/{name}`, `rt://agent/{name}/turns{?before,limit}` and `rt://turn/{id}`. A live turn's resource shows its steps so far.
+A tool is a write: `send`, `receive` (a read that also acknowledges, so it is a write), `credential`, `agent`. A read of the record is a resource: `rt://agent/{name}`, `rt://agent/{name}/turns{?before,limit}` and `rt://turn/{id}`. A live turn's resource shows its steps so far.
 
 ### The minimal-surface rule
 
-A tool is a write. A read is a resource. Meaning lives in the body. Structure lives in `thread` and `reply_to`. There are three tools. Anything a client wants to say to an agent goes in the body of a message.
+A tool is a write. A read is a resource. Meaning lives in the body. Structure lives in `thread` and `reply_to`. There are four client tools. Anything a client wants to say to an agent goes in the body of a message.
 
 ### What was cut, and why
 
@@ -108,7 +108,7 @@ On the sending side, `key` makes a retried `send` land once: the same key and bo
 
 ### Keys never in the sandbox, with one exception
 
-The design goal is that a model key never enters a harness process or a workspace: a gateway would hold the real key and give each turn a short-lived token. The gateway is not built. Today `harnesses.json` lists runtime environment variables (`pass`) that are copied into the harness process, so the harness process holds the key. A harness process is keyed on (tenant, pool, harness, model) and is never shared across tenants or pools.
+The design goal is that a model key never enters a harness process or a workspace: the gateway holds the real key and gives each harness process a token. The gateway is built (1.1, `arun gateway`, or inside `arun run` with `ARUN_GATEWAY`) and applies to an agent with a `credential`; see {doc}`gateway`. An agent without a credential still uses `pass`: `harnesses.json` lists runtime environment variables that are copied into the harness process, so that process holds the key. A harness process is keyed on (tenant, pool, harness, model) and is never shared across tenants or pools.
 
 The exception is a subscription login. It is a HOME directory, not a string, so a harness that uses one runs as that HOME, set in its `env` in `harnesses.json`. The design notes keep this exception in the target design.
 
@@ -126,7 +126,7 @@ A harness that emits no update until the turn ends (`streams: false`) shows no s
 
 ### What does not move
 
-A fresh session is rebuilt from the charter, the agent's `memory`, the last 40 wire messages with it, and the unread mail. A fact the agent held only in a tool result is lost when it moves harness; it was measured lost. A turn retried after a crash can omit a reply its first attempt only acknowledged, and nothing detects it. A looping agent is stopped only by the turn ceiling, because `turn_token_cap` has no signal to act on: the harnesses measured report usage once, as the turn ends. {doc}`lifecycle` states these.
+A fresh session is rebuilt from the charter, the agent's `memory`, the last 40 wire messages with it, and the unread mail. A fact the agent held only in a tool result is lost when it moves harness; it was measured lost. A turn retried after a crash can omit a reply its first attempt only acknowledged, and nothing detects it. A looping agent without a credential is stopped only by the turn ceiling, because `turn_token_cap` has no signal to act on: the harnesses measured report usage once, as the turn ends. With a credential the gateway gives the cap a signal. {doc}`lifecycle` states these.
 
 ## Where the field is
 
@@ -134,18 +134,18 @@ Other systems solve neighboring problems. The comparison is in neutral terms. It
 
 | system | what it is | relation to this runtime |
 |---|---|---|
-| HF Legion | a controller and workers hosting many agents per worker; a gateway that injects keys, meters calls and cuts off at a budget | same controller/worker shape; the key gateway is the model for the one planned here |
+| HF Legion | a controller and workers hosting many agents per worker; a gateway that injects keys, meters calls and cuts off at a budget | same controller/worker shape; the key gateway is the model for the one built here |
 | Google Agent Substrate | actors on pooled workers; an idle actor is a snapshot, resumed in under 500 ms | same scale-to-zero aim; it restores a snapshot, this runtime rebuilds from the wire |
 | DeepSeek Harness | a harness with a plugin kernel; many sessions per process | one of the harnesses this runtime drives over ACP |
 | CLI orchestration tools | orchestrate full CLI sessions, one per agent | no pooling; an idle agent holds a full CLI |
 
 The design notes' position is that none of them combines these in one place: agents that cost nothing idle, keep their identity and mail across runs, and sit on one Postgres that is also the record.
 
-## Roadmap (none of this is built)
+## Roadmap (none of this is built, except where marked)
 
 | item | purpose |
 |---|---|
-| model gateway | holds the real keys; per-session credentials; meters spend and cuts off at a budget; gives `turn_token_cap` a signal |
+| model gateway | built in 1.1 (see {doc}`gateway`). Still roadmap: per-session credentials in ACP, encryption of keys at rest |
 | vault | credentials by type, with the harnesses each can serve |
 | sandbox per turn | confine tool calls to the agent's workspace; a measured prototype with bubblewrap entered in about 7 ms |
 | `resources/subscribe` and SSE | push instead of poll for live turns |

@@ -253,7 +253,7 @@ The `rt.call` insert is retried once on a fresh connection. If that also fails, 
 - Each recorded call logs one line: tenant, harness, model, path, status, `in=`, `out=`, `(estimated)` if estimated, `turn=` and `shared`.
 - An upstream status of 400 or above on a non-streaming call logs the status and the first 300 bytes of the body.
 - `ARUN_GATEWAY_DEBUG` (any non-empty value) logs the shape of each JSON request body: its top-level keys and the fields `model`, `stream`, `reasoning`, `include` and `text`. A body that does not parse as JSON is logged as its first 300 bytes instead. A JSON prompt is not logged. Use it when a provider rejects a harness's requests.
-- A turn on a credential that ends with steps or usage but zero `rt.call` rows is logged as `BYPASS` and its `rt.turn.error` is set. It means the harness reached a model by another route.
+- The bypass detector runs when a credentialed turn closes normally with steps or usage. It counts the turn's `rt.call` rows with status below 400, including `shared` calls of the same tenant made by the turn's own process while it ran. It flags the turn if there are none, or if the usage the harness reported is more than a quarter above the gateway-metered sum. A flagged turn gets `BYPASS: …` in `rt.turn.error`, a log line, and an `rt.message` from `arun` to each sender in the span, in thread `arun-bypass-<agent>` with `reply_to` set to the span start. It means the harness reached a model by another route. It cannot stop that call; see {doc}`operations`. It was not proven on a real bypass in 1.1; see {doc}`measurements`.
 - `ARUN_HARNESS_STDERR` (any non-empty value) sends harness stderr to the runtime's log. By default it is dropped.
 
 ## Running it

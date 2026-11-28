@@ -147,7 +147,7 @@ Limits, stated as guarantees:
 
 - Header values are secrets. A read of `rt://agent/{name}` returns `servers` with every header value replaced by `***`. Names and urls are returned.
 - The hub resolves the hostname when it stores `servers`. The harness resolves it again when it connects. A host that resolves to a public address at the check and to a private one at connect is not caught. This is DNS rebinding, a residual risk. The real containment is an egress policy on the harness process, which the runtime does not provide.
-- A turn that failed with `expired`, `error` or `timeout` is run again, up to `ARUN_MAX_ATTEMPTS` (default 3). The runtime does not suppress a repeated call to a client server. Make calls to your servers safe to repeat.
+- A turn that failed with `expired`, `error`, `timeout` or `budget` is run again, up to `ARUN_MAX_ATTEMPTS` (default 3). The runtime does not suppress a repeated call to a client server. Make calls to your servers safe to repeat.
 
 ### client
 

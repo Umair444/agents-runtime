@@ -206,3 +206,4 @@ CREATE TABLE IF NOT EXISTS rt.proc (
   PRIMARY KEY (owner, pgid)
 );
 ALTER TABLE rt.call ADD COLUMN IF NOT EXISTS note text;   -- why a 402 was refused: turn_cap | daily_cap (review K1)
+ALTER TABLE rt.call ADD COLUMN IF NOT EXISTS pgid int;   -- the calling process (review L1): shared calls are credited to a turn only from its own process
