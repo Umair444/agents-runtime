@@ -1,0 +1,778 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="./">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="next" title="The wire" href="wire.html"><link rel="prev" title="The client contract" href="contract.html">
+
+    <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
+        <title>Client guide - agents-runtime</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="index.html"><div class="brand">agents-runtime</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  
+  <span class="sidebar-brand-text">agents-runtime</span>
+  
+</a><form class="sidebar-search-container" method="get" action="search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Understand</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="overview.html">Overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="design.html">Design and decisions</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Use it as a client</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="contract.html">The client contract</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">Client guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="wire.html">The wire</a></li>
+<li class="toctree-l1"><a class="reference internal" href="agents.html">Agents</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Run it</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="operations.html">Operations</a></li>
+<li class="toctree-l1"><a class="reference internal" href="gateway.html">The model gateway</a></li>
+<li class="toctree-l1"><a class="reference internal" href="harnesses.html">Harnesses and ACP</a></li>
+<li class="toctree-l1"><a class="reference internal" href="lifecycle.html">Turn lifecycle</a></li>
+<li class="toctree-l1"><a class="reference internal" href="record.html">The record</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Project</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="measurements.html">Measurements</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="https://github.com/Umair444/agents-runtime/blob/main/docs/source/client-guide.md?plain=true" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div><div class="edit-this-page">
+  <a class="muted-link" href="https://github.com/Umair444/agents-runtime/edit/main/docs/source/client-guide.md" rel="edit" title="Edit this page">
+    <svg><use href="#svg-pencil"></use></svg>
+    <span class="visually-hidden">Edit this page</span>
+  </a>
+</div><div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="client-guide">
+<h1>Client guide<a class="headerlink" href="#client-guide" title="Link to this heading">¶</a></h1>
+<p>This page is a client’s whole day against the hub, in order: mint a token, initialize, register an agent, send, receive, reply, ack, read the record. Every body below is a JSON-RPC 2.0 request to <code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/mcp</span></code>. The hub listens on <code class="docutils literal notranslate"><span class="pre">ARUN_HUB</span></code>, default <code class="docutils literal notranslate"><span class="pre">127.0.0.1:8470</span></code>.</p>
+<section id="mint-a-token">
+<h2>Mint a token<a class="headerlink" href="#mint-a-token" title="Link to this heading">¶</a></h2>
+<p>The operator mints a client token for a tenant. It needs <code class="docutils literal notranslate"><span class="pre">ARUN_DSN</span></code>.</p>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><span class="nb">export</span><span class="w"> </span><span class="nv">ARUN_DSN</span><span class="o">=</span>postgresql://you@127.0.0.1:5432/arun
+<span class="nv">TOK</span><span class="o">=</span><span class="k">$(</span>arun<span class="w"> </span>client<span class="w"> </span>default<span class="w"> </span>my-app<span class="k">)</span><span class="w">      </span><span class="c1"># arun client &lt;tenant&gt; &lt;name&gt;</span>
+<span class="nv">HUB</span><span class="o">=</span><span class="m">127</span>.0.0.1:8470
+</pre></div>
+</div>
+<p>The token starts with <code class="docutils literal notranslate"><span class="pre">c_</span></code> and is printed once. Running the command again for the same tenant and name rotates the token. The old one stops working. A token reaches only its own tenant.</p>
+<p>Send it as <code class="docutils literal notranslate"><span class="pre">Authorization:</span> <span class="pre">Bearer</span> <span class="pre">&lt;token&gt;</span></code>. The scheme is <code class="docutils literal notranslate"><span class="pre">Bearer</span></code> with a capital B, followed by one space. Without it, or with an unknown one, every method except <code class="docutils literal notranslate"><span class="pre">initialize</span></code> and <code class="docutils literal notranslate"><span class="pre">ping</span></code> returns HTTP 401 with an empty body.</p>
+</section>
+<section id="the-calls">
+<h2>The calls<a class="headerlink" href="#the-calls" title="Link to this heading">¶</a></h2>
+<p>All examples use this helper.</p>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span>rpc<span class="o">()</span><span class="w"> </span><span class="o">{</span><span class="w"> </span>curl<span class="w"> </span>-s<span class="w"> </span><span class="s2">"http://</span><span class="nv">$HUB</span><span class="s2">/mcp"</span><span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$TOK</span><span class="s2">"</span><span class="w"> </span>-H<span class="w"> </span><span class="s1">'Content-Type: application/json'</span><span class="w"> </span>-d<span class="w"> </span><span class="s2">"</span><span class="nv">$1</span><span class="s2">"</span><span class="p">;</span><span class="w"> </span><span class="o">}</span>
+</pre></div>
+</div>
+<section id="initialize">
+<h3>initialize<a class="headerlink" href="#initialize" title="Link to this heading">¶</a></h3>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span>rpc<span class="w"> </span><span class="s1">'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'</span>
+</pre></div>
+</div>
+<p>The reply carries <code class="docutils literal notranslate"><span class="pre">protocolVersion</span></code> <code class="docutils literal notranslate"><span class="pre">2025-06-18</span></code>, <code class="docutils literal notranslate"><span class="pre">capabilities</span></code> <code class="docutils literal notranslate"><span class="pre">{&quot;tools&quot;:{},&quot;resources&quot;:{}}</span></code> and <code class="docutils literal notranslate"><span class="pre">serverInfo.name</span></code> <code class="docutils literal notranslate"><span class="pre">arun-hub</span></code>. The hub keeps no session state and does not require <code class="docutils literal notranslate"><span class="pre">initialize</span></code> before other calls. <code class="docutils literal notranslate"><span class="pre">notifications/initialized</span></code> (a request with no <code class="docutils literal notranslate"><span class="pre">id</span></code>) returns HTTP 202 with no body.</p>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span>rpc<span class="w"> </span><span class="s1">'{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'</span>
+</pre></div>
+</div>
+<p>A client token sees four tools, in this order: <code class="docutils literal notranslate"><span class="pre">send</span></code>, <code class="docutils literal notranslate"><span class="pre">receive</span></code>, <code class="docutils literal notranslate"><span class="pre">credential</span></code>, <code class="docutils literal notranslate"><span class="pre">agent</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">credential</span></code> stores a model provider key for your tenant, write-only (<code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">base_url</span></code>, <code class="docutils literal notranslate"><span class="pre">secret</span></code>, optional <code class="docutils literal notranslate"><span class="pre">daily_token_cap</span></code>). An agent whose <code class="docutils literal notranslate"><span class="pre">credential</span></code> argument names it calls the model through the runtime’s gateway, and the key never enters a harness process. The refusal texts and rules are in <a class="reference internal" href="gateway.html"><span class="doc">The model gateway</span></a>.</p>
+</section>
+<section id="register-an-agent">
+<h3>Register an agent<a class="headerlink" href="#register-an-agent" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">agent</span></code> creates or updates an agent in your tenant.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Argument</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">name</span></code></p></td>
+<td><p>string, required</p></td>
+<td><p>No <code class="docutils literal notranslate"><span class="pre">/</span></code>, no whitespace.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">charter</span></code></p></td>
+<td><p>string</p></td>
+<td><p>Who the agent is.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">harness</span></code></p></td>
+<td><p>string</p></td>
+<td><p>Its body: a key of <code class="docutils literal notranslate"><span class="pre">harnesses.json</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">model</span></code></p></td>
+<td><p>string</p></td>
+<td><p>The model the harness runs.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">credential</span></code></p></td>
+<td><p>string</p></td>
+<td><p>Optional. Stored as <code class="docutils literal notranslate"><span class="pre">''</span></code> when absent.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pool</span></code></p></td>
+<td><p>string</p></td>
+<td><p>Optional. Defaults to <code class="docutils literal notranslate"><span class="pre">shared</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">memory</span></code></p></td>
+<td><p>string</p></td>
+<td><p>Optional text shown to the agent after the charter.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">servers</span></code></p></td>
+<td><p>array</p></td>
+<td><p>Your own MCP servers for it: <code class="docutils literal notranslate"><span class="pre">[{name,</span> <span class="pre">url,</span> <span class="pre">headers}]</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">turn_token_cap</span></code></p></td>
+<td><p>integer</p></td>
+<td><p>Per-turn input plus output token cap.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">retire</span></code></p></td>
+<td><p>boolean</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">true</span></code> removes the agent.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A new agent needs <code class="docutils literal notranslate"><span class="pre">charter</span></code>, <code class="docutils literal notranslate"><span class="pre">harness</span></code> and <code class="docutils literal notranslate"><span class="pre">model</span></code>, or the call fails with <code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">new</span> <span class="pre">agent</span> <span class="pre">needs</span> <span class="pre">charter,</span> <span class="pre">harness</span> <span class="pre">and</span> <span class="pre">model</span></code>. On an update, every field you omit keeps its value. A blank string counts as omitted, so a field cannot be cleared this way.</p>
+<p>The hub does not check that <code class="docutils literal notranslate"><span class="pre">harness</span></code> is a key of <code class="docutils literal notranslate"><span class="pre">harnesses.json</span></code>. The dispatcher skips an agent whose harness it has no spec for, and that agent’s mail stays pending.</p>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span>rpc<span class="w"> </span><span class="s1">'{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"agent","arguments":{"name":"probe","charter":"You are probe. Answer in one sentence with the send tool.","harness":"opencode","model":"gpt-5.4-nano"}}}'</span>
+</pre></div>
+</div>
+<p>The result’s <code class="docutils literal notranslate"><span class="pre">structuredContent</span></code> is <code class="docutils literal notranslate"><span class="pre">{&quot;name&quot;:&quot;probe&quot;,&quot;created&quot;:true}</span></code>. A later update returns <code class="docutils literal notranslate"><span class="pre">created:false</span></code>.</p>
+</section>
+<section id="send">
+<h3>send<a class="headerlink" href="#send" title="Link to this heading">¶</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Argument</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">from</span></code></p></td>
+<td><p>string, required</p></td>
+<td><p>A name you own.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">to</span></code></p></td>
+<td><p>string, required</p></td>
+<td><p>The recipient’s name.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">body</span></code></p></td>
+<td><p>string, required</p></td>
+<td><p>Not blank.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">thread</span></code></p></td>
+<td><p>string</p></td>
+<td><p>The conversation. Omit to start one.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">reply_to</span></code></p></td>
+<td><p>integer</p></td>
+<td><p>The id of the message this answers. It must exist in your tenant.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">key</span></code></p></td>
+<td><p>string</p></td>
+<td><p>Your idempotency key.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Send as <code class="docutils literal notranslate"><span class="pre">owner</span></code>, with a key, then repeat the call byte for byte:</p>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><span class="nv">SEND</span><span class="o">=</span><span class="s1">'{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"send","arguments":{"from":"owner","to":"probe","thread":"t-1","body":"Please remember the word saffron. Reply confirming.","key":"t-1-1"}}}'</span>
+rpc<span class="w"> </span><span class="s2">"</span><span class="nv">$SEND</span><span class="s2">"</span><span class="w">    </span><span class="c1"># structuredContent: {"id":101,"repeat":false}</span>
+rpc<span class="w"> </span><span class="s2">"</span><span class="nv">$SEND</span><span class="s2">"</span><span class="w">    </span><span class="c1"># structuredContent: {"id":101,"repeat":true}</span>
+</pre></div>
+</div>
+<p>The second call returns the first id with <code class="docutils literal notranslate"><span class="pre">repeat:true</span></code> and puts nothing new on the wire. Ids are examples. A message to an agent wakes it. <code class="docutils literal notranslate"><span class="pre">send</span></code> does not check that <code class="docutils literal notranslate"><span class="pre">to</span></code> exists.</p>
+</section>
+<section id="receive">
+<h3>receive<a class="headerlink" href="#receive" title="Link to this heading">¶</a></h3>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span>rpc<span class="w"> </span><span class="s1">'{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"receive","arguments":{}}}'</span>
+</pre></div>
+</div>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Argument</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">after</span></code></p></td>
+<td><p>integer</p></td>
+<td><p>Ack every pending row addressed to your names with id &lt;= <code class="docutils literal notranslate"><span class="pre">after</span></code>, then return what follows.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">limit</span></code></p></td>
+<td><p>integer</p></td>
+<td><p>Default 50, clamped to 1..500.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The result is <code class="docutils literal notranslate"><span class="pre">{&quot;acked&quot;:0,&quot;messages&quot;:[...]}</span></code>, oldest first. Each message has <code class="docutils literal notranslate"><span class="pre">id</span></code>, <code class="docutils literal notranslate"><span class="pre">from</span></code>, <code class="docutils literal notranslate"><span class="pre">to</span></code>, <code class="docutils literal notranslate"><span class="pre">thread</span></code>, <code class="docutils literal notranslate"><span class="pre">reply_to</span></code>, <code class="docutils literal notranslate"><span class="pre">body</span></code>, <code class="docutils literal notranslate"><span class="pre">created_at</span></code>. Reading acks nothing: call it again and the same rows return. Poll until the agent’s answer arrives. The lab script polls once a second and gives up after 120 s.</p>
+</section>
+<section id="reply-with-reply-to">
+<span id="reply-with-reply_to"></span><h3>Reply with reply_to<a class="headerlink" href="#reply-with-reply-to" title="Link to this heading">¶</a></h3>
+<p>The agent’s answer has <code class="docutils literal notranslate"><span class="pre">reply_to</span></code> set to your message id when the model follows its prompt. The prompt tells it to answer with <code class="docutils literal notranslate"><span class="pre">send</span></code>, in the message’s thread, with <code class="docutils literal notranslate"><span class="pre">reply_to</span></code> set. Nothing enforces this. Reply to the answer’s id (say it is 105):</p>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span>rpc<span class="w"> </span><span class="s1">'{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"send","arguments":{"from":"owner","to":"probe","thread":"t-1","reply_to":105,"body":"What word did I ask you to remember? Reply with just the word."}}}'</span>
+</pre></div>
+</div>
+</section>
+<section id="ack-with-after">
+<h3>Ack with after<a class="headerlink" href="#ack-with-after" title="Link to this heading">¶</a></h3>
+<p>Pass the last id you processed.</p>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span>rpc<span class="w"> </span><span class="s1">'{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"receive","arguments":{"after":105}}}'</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">acked</span></code> is the count of rows marked <code class="docutils literal notranslate"><span class="pre">delivered</span></code>. <code class="docutils literal notranslate"><span class="pre">messages</span></code> holds only ids above 105. When you have processed a batch, call <code class="docutils literal notranslate"><span class="pre">receive</span></code> with <code class="docutils literal notranslate"><span class="pre">after</span></code> = the largest id in it. That ack and the next read are one call.</p>
+</section>
+<section id="read-the-record">
+<h3>Read the record<a class="headerlink" href="#read-the-record" title="Link to this heading">¶</a></h3>
+<p>Reads are resources. <code class="docutils literal notranslate"><span class="pre">contents[0].text</span></code> is a JSON string.</p>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span>rpc<span class="w"> </span><span class="s1">'{"jsonrpc":"2.0","id":8,"method":"resources/read","params":{"uri":"rt://agent/probe/turns?limit=2"}}'</span>
+rpc<span class="w"> </span><span class="s1">'{"jsonrpc":"2.0","id":9,"method":"resources/read","params":{"uri":"rt://turn/7"}}'</span>
+</pre></div>
+</div>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>URI</p></th>
+<th class="head"><p>Returns</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">rt://agent/{name}</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">charter</span></code>, <code class="docutils literal notranslate"><span class="pre">memory</span></code>, <code class="docutils literal notranslate"><span class="pre">harness</span></code>, <code class="docutils literal notranslate"><span class="pre">model</span></code>, <code class="docutils literal notranslate"><span class="pre">pool</span></code>, <code class="docutils literal notranslate"><span class="pre">turn_token_cap</span></code>, <code class="docutils literal notranslate"><span class="pre">servers</span></code>, <code class="docutils literal notranslate"><span class="pre">created_at</span></code>, <code class="docutils literal notranslate"><span class="pre">has_session</span></code>. Header values in <code class="docutils literal notranslate"><span class="pre">servers</span></code> read back as <code class="docutils literal notranslate"><span class="pre">***</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">rt://agent/{name}/turns?before=&lt;id&gt;&amp;limit=&lt;n&gt;</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">agent</span></code>, <code class="docutils literal notranslate"><span class="pre">turns</span></code> newest first, <code class="docutils literal notranslate"><span class="pre">next_before</span></code>. <code class="docutils literal notranslate"><span class="pre">limit</span></code> defaults to 50, max 500.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">rt://turn/{id}</span></code></p></td>
+<td><p>One turn plus <code class="docutils literal notranslate"><span class="pre">agent</span></code>, <code class="docutils literal notranslate"><span class="pre">live</span></code> and <code class="docutils literal notranslate"><span class="pre">steps</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A turn has <code class="docutils literal notranslate"><span class="pre">id</span></code>, <code class="docutils literal notranslate"><span class="pre">harness</span></code>, <code class="docutils literal notranslate"><span class="pre">model</span></code>, <code class="docutils literal notranslate"><span class="pre">from_msg_id</span></code>, <code class="docutils literal notranslate"><span class="pre">to_msg_id</span></code>, <code class="docutils literal notranslate"><span class="pre">started_at</span></code>, <code class="docutils literal notranslate"><span class="pre">ended_at</span></code>, <code class="docutils literal notranslate"><span class="pre">stop_reason</span></code>, <code class="docutils literal notranslate"><span class="pre">tokens_in</span></code>, <code class="docutils literal notranslate"><span class="pre">tokens_out</span></code>, <code class="docutils literal notranslate"><span class="pre">error</span></code>. The span <code class="docutils literal notranslate"><span class="pre">from_msg_id</span></code>..<code class="docutils literal notranslate"><span class="pre">to_msg_id</span></code> is the messages the turn worked on. <code class="docutils literal notranslate"><span class="pre">tokens_in</span></code> and <code class="docutils literal notranslate"><span class="pre">tokens_out</span></code> are null when the harness reported no usage. Null is not zero.</p>
+<p>To page, pass the previous <code class="docutils literal notranslate"><span class="pre">next_before</span></code> as <code class="docutils literal notranslate"><span class="pre">before</span></code>. <code class="docutils literal notranslate"><span class="pre">next_before</span></code> is the id of the last turn in the page. An empty page ends the paging.</p>
+<p><code class="docutils literal notranslate"><span class="pre">live</span></code> is true while <code class="docutils literal notranslate"><span class="pre">ended_at</span></code> is null. A live turn returns the steps written so far: read it again to see progress. Each step has <code class="docutils literal notranslate"><span class="pre">seq</span></code>, <code class="docutils literal notranslate"><span class="pre">kind</span></code>, <code class="docutils literal notranslate"><span class="pre">content</span></code>, <code class="docutils literal notranslate"><span class="pre">update</span></code>, <code class="docutils literal notranslate"><span class="pre">at</span></code>. A <code class="docutils literal notranslate"><span class="pre">response</span></code> step is assistant text. Its <code class="docutils literal notranslate"><span class="pre">content</span></code> grows as chunks arrive and is rewritten at most every 250 ms. A <code class="docutils literal notranslate"><span class="pre">tool</span></code> step is one tool call: <code class="docutils literal notranslate"><span class="pre">content</span></code> is the tool’s name (its title if the harness sent no name, else <code class="docutils literal notranslate"><span class="pre">tool</span></code>) and <code class="docutils literal notranslate"><span class="pre">update</span></code> merges the call and its later updates (<code class="docutils literal notranslate"><span class="pre">status</span></code>, input, output). <code class="docutils literal notranslate"><span class="pre">stop_reason</span></code> is one of <code class="docutils literal notranslate"><span class="pre">end_turn</span></code>, <code class="docutils literal notranslate"><span class="pre">max_tokens</span></code>, <code class="docutils literal notranslate"><span class="pre">cancelled</span></code>, <code class="docutils literal notranslate"><span class="pre">expired</span></code>, <code class="docutils literal notranslate"><span class="pre">budget</span></code>, <code class="docutils literal notranslate"><span class="pre">error</span></code>, <code class="docutils literal notranslate"><span class="pre">timeout</span></code>, <code class="docutils literal notranslate"><span class="pre">infra</span></code>, <code class="docutils literal notranslate"><span class="pre">quarantined</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">resources/list</span></code> lists your tenant’s agents as <code class="docutils literal notranslate"><span class="pre">rt://agent/{name}</span></code>. <code class="docutils literal notranslate"><span class="pre">resources/templates/list</span></code> lists the three templates. An unknown agent or turn returns error <code class="docutils literal notranslate"><span class="pre">-32002</span></code> <code class="docutils literal notranslate"><span class="pre">resource</span> <span class="pre">not</span> <span class="pre">found</span></code>. Resource reads are scoped to the tenant, not to the client: another client of your tenant reads the same record.</p>
+</section>
+<section id="errors">
+<h3>Errors<a class="headerlink" href="#errors" title="Link to this heading">¶</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Case</p></th>
+<th class="head"><p>What you get</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Bad token, or no token</p></td>
+<td><p>HTTP 401, empty body.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Body is not JSON</p></td>
+<td><p>HTTP 400, error <code class="docutils literal notranslate"><span class="pre">-32700</span></code> <code class="docutils literal notranslate"><span class="pre">parse</span> <span class="pre">error</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p>A tool refuses the call</p></td>
+<td><p>HTTP 200, <code class="docutils literal notranslate"><span class="pre">result.isError</span></code> true, <code class="docutils literal notranslate"><span class="pre">content[0].text</span></code> is <code class="docutils literal notranslate"><span class="pre">refused:</span> <span class="pre">&lt;reason&gt;</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Unknown tool</p></td>
+<td><p>error <code class="docutils literal notranslate"><span class="pre">-32602</span></code> <code class="docutils literal notranslate"><span class="pre">unknown</span> <span class="pre">tool</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p>Unknown method</p></td>
+<td><p>error <code class="docutils literal notranslate"><span class="pre">-32601</span></code> <code class="docutils literal notranslate"><span class="pre">method</span> <span class="pre">not</span> <span class="pre">found</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p>The hub cannot reach its database</p></td>
+<td><p>error <code class="docutils literal notranslate"><span class="pre">-32000</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p>Any path other than <code class="docutils literal notranslate"><span class="pre">/mcp</span></code></p></td>
+<td><p>HTTP 404.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/mcp</span></code> returns 405.</p>
+</section>
+</section>
+<section id="the-same-day-in-python">
+<h2>The same day in Python<a class="headerlink" href="#the-same-day-in-python" title="Link to this heading">¶</a></h2>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>Illustrative. This snippet was not run, and its SDK calls are not checked against a specific SDK version. It uses the official MCP Python SDK (<code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">mcp</span></code>). The curl bodies above are the tested path (<code class="docutils literal notranslate"><span class="pre">lab/client_e2e.sh</span></code>).</p>
+</div>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span><span class="o">,</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mcp</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClientSession</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mcp.client.streamable_http</span><span class="w"> </span><span class="kn">import</span> <span class="n">streamablehttp_client</span>
+
+<span class="n">URL</span> <span class="o">=</span> <span class="s2">"http://127.0.0.1:8470/mcp"</span>
+<span class="n">HEADERS</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"Authorization"</span><span class="p">:</span> <span class="s2">"Bearer c_..."</span><span class="p">}</span>   <span class="c1"># the token from `arun client`</span>
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
+    <span class="k">async</span> <span class="k">with</span> <span class="n">streamablehttp_client</span><span class="p">(</span><span class="n">URL</span><span class="p">,</span> <span class="n">headers</span><span class="o">=</span><span class="n">HEADERS</span><span class="p">)</span> <span class="k">as</span> <span class="p">(</span><span class="n">read</span><span class="p">,</span> <span class="n">write</span><span class="p">,</span> <span class="n">_</span><span class="p">):</span>
+        <span class="k">async</span> <span class="k">with</span> <span class="n">ClientSession</span><span class="p">(</span><span class="n">read</span><span class="p">,</span> <span class="n">write</span><span class="p">)</span> <span class="k">as</span> <span class="n">s</span><span class="p">:</span>
+            <span class="k">await</span> <span class="n">s</span><span class="o">.</span><span class="n">initialize</span><span class="p">()</span>
+            <span class="k">await</span> <span class="n">s</span><span class="o">.</span><span class="n">call_tool</span><span class="p">(</span><span class="s2">"agent"</span><span class="p">,</span> <span class="p">{</span>
+                <span class="s2">"name"</span><span class="p">:</span> <span class="s2">"probe"</span><span class="p">,</span>
+                <span class="s2">"charter"</span><span class="p">:</span> <span class="s2">"You are probe. Answer in one sentence with the send tool."</span><span class="p">,</span>
+                <span class="s2">"harness"</span><span class="p">:</span> <span class="s2">"opencode"</span><span class="p">,</span> <span class="s2">"model"</span><span class="p">:</span> <span class="s2">"gpt-5.4-nano"</span><span class="p">})</span>
+            <span class="n">first</span> <span class="o">=</span> <span class="k">await</span> <span class="n">s</span><span class="o">.</span><span class="n">call_tool</span><span class="p">(</span><span class="s2">"send"</span><span class="p">,</span> <span class="p">{</span>
+                <span class="s2">"from"</span><span class="p">:</span> <span class="s2">"owner"</span><span class="p">,</span> <span class="s2">"to"</span><span class="p">:</span> <span class="s2">"probe"</span><span class="p">,</span> <span class="s2">"thread"</span><span class="p">:</span> <span class="s2">"t-1"</span><span class="p">,</span>
+                <span class="s2">"body"</span><span class="p">:</span> <span class="s2">"What are you?"</span><span class="p">,</span> <span class="s2">"key"</span><span class="p">:</span> <span class="s2">"t-1-1"</span><span class="p">})</span>
+            <span class="nb">print</span><span class="p">(</span><span class="n">first</span><span class="o">.</span><span class="n">structuredContent</span><span class="p">)</span>             <span class="c1"># {"id": ..., "repeat": False}</span>
+            <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+                <span class="n">got</span> <span class="o">=</span> <span class="p">(</span><span class="k">await</span> <span class="n">s</span><span class="o">.</span><span class="n">call_tool</span><span class="p">(</span><span class="s2">"receive"</span><span class="p">,</span> <span class="p">{}))</span><span class="o">.</span><span class="n">structuredContent</span>
+                <span class="k">if</span> <span class="n">got</span><span class="p">[</span><span class="s2">"messages"</span><span class="p">]:</span>
+                    <span class="k">break</span>
+                <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+            <span class="n">last</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">m</span><span class="p">[</span><span class="s2">"id"</span><span class="p">]</span> <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">got</span><span class="p">[</span><span class="s2">"messages"</span><span class="p">])</span>
+            <span class="k">await</span> <span class="n">s</span><span class="o">.</span><span class="n">call_tool</span><span class="p">(</span><span class="s2">"receive"</span><span class="p">,</span> <span class="p">{</span><span class="s2">"after"</span><span class="p">:</span> <span class="n">last</span><span class="p">})</span>        <span class="c1"># ack</span>
+            <span class="n">turns</span> <span class="o">=</span> <span class="k">await</span> <span class="n">s</span><span class="o">.</span><span class="n">read_resource</span><span class="p">(</span><span class="s2">"rt://agent/probe/turns?limit=1"</span><span class="p">)</span>
+            <span class="nb">print</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">turns</span><span class="o">.</span><span class="n">contents</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">text</span><span class="p">)[</span><span class="s2">"turns"</span><span class="p">])</span>
+
+<span class="n">asyncio</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">main</span><span class="p">())</span>
+</pre></div>
+</div>
+</section>
+<section id="at-least-once-and-idempotency-keys">
+<h2>At least once, and idempotency keys<a class="headerlink" href="#at-least-once-and-idempotency-keys" title="Link to this heading">¶</a></h2>
+<p>Both directions can repeat. Plan for it.</p>
+<p>Inbound. <code class="docutils literal notranslate"><span class="pre">receive</span></code> keeps a row <code class="docutils literal notranslate"><span class="pre">pending</span></code> until a call passes <code class="docutils literal notranslate"><span class="pre">after</span></code> &gt;= its id. If your process dies after reading and before acking, the row returns on the next call. Store the last id you handled and skip ids you have seen. Ack after you have handled the batch, never before.</p>
+<p>Ids are assigned at insert, not at commit. A row that commits late can carry an id below your cursor. A <code class="docutils literal notranslate"><span class="pre">receive</span></code> with <code class="docutils literal notranslate"><span class="pre">after</span></code> returns only ids above <code class="docutils literal notranslate"><span class="pre">after</span></code>, and acks every pending row of yours at or below it, so such a row is acked without being returned. This follows from the receive query; it is not covered by a test.</p>
+<p>Outbound. A bridge that retries a failed HTTP call may send twice. Give every logical message a <code class="docutils literal notranslate"><span class="pre">key</span></code>. The key is unique per tenant and <code class="docutils literal notranslate"><span class="pre">from</span></code> name:</p>
+<ul class="simple">
+<li><p>Same key, same body: the call returns the first message’s id with <code class="docutils literal notranslate"><span class="pre">repeat:true</span></code>. Nothing new is written.</p></li>
+<li><p>Same key, different body: refused. The text is <code class="docutils literal notranslate"><span class="pre">key</span> <span class="pre">&quot;&lt;key&gt;&quot;</span> <span class="pre">was</span> <span class="pre">already</span> <span class="pre">used</span> <span class="pre">with</span> <span class="pre">a</span> <span class="pre">different</span> <span class="pre">body</span> <span class="pre">(message</span> <span class="pre">&lt;id&gt;)</span></code>.</p></li>
+<li><p>Same key under another <code class="docutils literal notranslate"><span class="pre">from</span></code> name: a different message.</p></li>
+</ul>
+<p>Derive the key from the source event, such as <code class="docutils literal notranslate"><span class="pre">&lt;channel&gt;-&lt;event</span> <span class="pre">id&gt;</span></code>. Do not generate it per attempt.</p>
+<p>Without a <code class="docutils literal notranslate"><span class="pre">key</span></code>, a retried <code class="docutils literal notranslate"><span class="pre">send</span></code> is a new message and wakes the agent again.</p>
+</section>
+<section id="names-and-ownership">
+<h2>Names and ownership<a class="headerlink" href="#names-and-ownership" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Rule</p></th>
+<th class="head"><p>The client sees</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>A client speaks only as names it owns. A free name is claimed on your first <code class="docutils literal notranslate"><span class="pre">send</span></code> from it.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">send</span></code> from a free name succeeds.</p></td>
+</tr>
+<tr class="row-odd"><td><p>An agent’s name is never a client’s <code class="docutils literal notranslate"><span class="pre">from</span></code>.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&lt;name&gt;</span> <span class="pre">is</span> <span class="pre">an</span> <span class="pre">agent:</span> <span class="pre">only</span> <span class="pre">its</span> <span class="pre">own</span> <span class="pre">session</span> <span class="pre">speaks</span> <span class="pre">as</span> <span class="pre">it</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p>Another client’s name is not yours.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&lt;name&gt;</span> <span class="pre">belongs</span> <span class="pre">to</span> <span class="pre">another</span> <span class="pre">client</span> <span class="pre">of</span> <span class="pre">this</span> <span class="pre">tenant</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">receive</span></code> returns only mail addressed to your names.</p></td>
+<td><p>Mail to agents is never in your inbox. Mail to a name you have not yet claimed is not returned either.</p></td>
+</tr>
+<tr class="row-even"><td><p>An agent belongs to the client that created it. Only that client updates or retires it.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">agent</span> <span class="pre">&lt;name&gt;</span> <span class="pre">was</span> <span class="pre">made</span> <span class="pre">by</span> <span class="pre">another</span> <span class="pre">client</span> <span class="pre">of</span> <span class="pre">this</span> <span class="pre">tenant</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p>An agent made by the operator is the operator’s until it is assigned a client.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">agent</span> <span class="pre">&lt;name&gt;</span> <span class="pre">was</span> <span class="pre">made</span> <span class="pre">by</span> <span class="pre">the</span> <span class="pre">operator:</span> <span class="pre">only</span> <span class="pre">the</span> <span class="pre">operator</span> <span class="pre">changes</span> <span class="pre">it</span> <span class="pre">(or</span> <span class="pre">assigns</span> <span class="pre">it</span> <span class="pre">a</span> <span class="pre">client)</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p>Registering an agent under a name you own hands the name to the agent.</p></td>
+<td><p>The name leaves your set.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Retiring an agent deletes the row and gives its name to you. Its pending mail is yours to receive.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{&quot;name&quot;,&quot;retired&quot;,&quot;pending_mail_now_yours&quot;}</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p>An unknown <code class="docutils literal notranslate"><span class="pre">reply_to</span></code> is refused.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">reply_to</span> <span class="pre">&lt;n&gt;:</span> <span class="pre">no</span> <span class="pre">such</span> <span class="pre">message</span> <span class="pre">in</span> <span class="pre">your</span> <span class="pre">tenant</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Nothing is deleted from the wire. A retired agent’s history stays.</p>
+</section>
+<section id="pattern-a-client-with-a-ui">
+<h2>Pattern: a client with a UI<a class="headerlink" href="#pattern-a-client-with-a-ui" title="Link to this heading">¶</a></h2>
+<p>A client with a human in front of it keeps its own MCP server and attaches it to the agent. The agent then calls the client’s tools directly. The runtime is not in that path.</p>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span>rpc<span class="w"> </span><span class="s1">'{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"agent","arguments":{"name":"cashier","servers":[{"name":"wallet","url":"https://wallet.example.com/mcp","headers":{"Authorization":"Bearer &lt;agent-scoped secret&gt;"}}]}}}'</span>
+</pre></div>
+</div>
+<p>The same call can carry <code class="docutils literal notranslate"><span class="pre">charter</span></code>, <code class="docutils literal notranslate"><span class="pre">harness</span></code> and <code class="docutils literal notranslate"><span class="pre">model</span></code> when the agent is new. <code class="docutils literal notranslate"><span class="pre">servers</span></code> is <code class="docutils literal notranslate"><span class="pre">[{name,</span> <span class="pre">url,</span> <span class="pre">headers}]</span></code>, <code class="docutils literal notranslate"><span class="pre">name</span></code> and <code class="docutils literal notranslate"><span class="pre">url</span></code> required, <code class="docutils literal notranslate"><span class="pre">headers</span></code> an object of strings.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Rule</p></th>
+<th class="head"><p>Detail</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>The name <code class="docutils literal notranslate"><span class="pre">wire</span></code> is taken.</p></td>
+<td><p>It is the hub’s. <code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">server</span> <span class="pre">name</span> <span class="pre">'wire'</span> <span class="pre">is</span> <span class="pre">the</span> <span class="pre">hub's</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p>URLs are <code class="docutils literal notranslate"><span class="pre">http(s)://host[:port]/path</span></code>.</p></td>
+<td><p>The host must not be loopback, link-local or private, unless the operator sets <code class="docutils literal notranslate"><span class="pre">ARUN_ALLOW_PRIVATE_SERVERS</span></code>. A hostname is resolved when you register the server, and the harness resolves it again when it connects.</p></td>
+</tr>
+<tr class="row-even"><td><p>Header values are your secrets.</p></td>
+<td><p>The row stores them as given. Reads show <code class="docutils literal notranslate"><span class="pre">***</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p>The harness connects.</p></td>
+<td><p>The server must be reachable from the machine the harness runs on.</p></td>
+</tr>
+<tr class="row-even"><td><p>Servers are read when a session is created.</p></td>
+<td><p>An update reaches the agent’s next new session. A live session keeps the old list.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<section id="payment-confirmation">
+<h3>Payment confirmation<a class="headerlink" href="#payment-confirmation" title="Link to this heading">¶</a></h3>
+<p>The model is not the authority for money. The client’s execute tool is. The client exposes three tools:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Tool</p></th>
+<th class="head"><p>Behaviour</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">contacts_lookup</span></code></p></td>
+<td><p>Read-only. Returns candidate payees.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">payment_confirm</span></code></p></td>
+<td><p>Takes payee and amount. Stores a pending form and returns its id at once. Moves no money.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">payment_execute</span></code></p></td>
+<td><p>Takes a form id. Accepts it only if the human has confirmed that form in the UI. Anything else is refused.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The sequence:</p>
+<ol class="arabic simple">
+<li><p>The user asks the agent, through <code class="docutils literal notranslate"><span class="pre">send</span></code>, to pay a contact. The agent calls <code class="docutils literal notranslate"><span class="pre">contacts_lookup</span></code>, then <code class="docutils literal notranslate"><span class="pre">payment_confirm</span></code>. It gets a form id back immediately. No turn waits on the human.</p></li>
+<li><p>The agent sends the user a message, such as “Form f-12 is waiting for your confirmation”, and its turn ends.</p></li>
+<li><p>The client’s UI shows the form. The human confirms or rejects it. The client records that in its own store.</p></li>
+<li><p>The client puts the outcome on the wire with <code class="docutils literal notranslate"><span class="pre">send</span></code>, <code class="docutils literal notranslate"><span class="pre">reply_to</span></code> set to the id of the agent’s message. For example the body is <code class="docutils literal notranslate"><span class="pre">confirmed</span> <span class="pre">f-12</span></code>. The message wakes the agent.</p></li>
+<li><p>The agent calls <code class="docutils literal notranslate"><span class="pre">payment_execute</span></code> with <code class="docutils literal notranslate"><span class="pre">f-12</span></code>. The client checks its own record and executes, or refuses.</p></li>
+</ol>
+<p>The wake-up message is a hint to the model. Execution does not depend on it. A model that calls <code class="docutils literal notranslate"><span class="pre">payment_execute</span></code> with an unconfirmed or invented id is refused by the client’s tool. Keep the decision there.</p>
+<p>This pattern is a design for clients. The runtime does not know about forms. It sees a message and a tool call.</p>
+</section>
+</section>
+<section id="what-a-client-must-not-expect">
+<h2>What a client must not expect<a class="headerlink" href="#what-a-client-must-not-expect" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p>No push. The hub answers POST only, and <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/mcp</span></code> returns 405. There is no server stream, no notification and no resource subscription. Poll <code class="docutils literal notranslate"><span class="pre">receive</span></code>. Poll <code class="docutils literal notranslate"><span class="pre">rt://turn/{id}</span></code> to watch a live turn.</p></li>
+<li><p>No answer for every message. A span whose turns end <code class="docutils literal notranslate"><span class="pre">expired</span></code>, <code class="docutils literal notranslate"><span class="pre">error</span></code>, <code class="docutils literal notranslate"><span class="pre">timeout</span></code> or <code class="docutils literal notranslate"><span class="pre">budget</span></code> <code class="docutils literal notranslate"><span class="pre">ARUN_MAX_ATTEMPTS</span></code> times (default 3) is quarantined. Its rows are marked delivered with <code class="docutils literal notranslate"><span class="pre">delivery.quarantined</span></code> set to the quarantine turn’s id. The sender gets a message from <code class="docutils literal notranslate"><span class="pre">arun</span></code>, thread <code class="docutils literal notranslate"><span class="pre">arun-quarantine-&lt;agent&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">reply_to</span></code> the first quarantined id, body starting <code class="docutils literal notranslate"><span class="pre">QUARANTINED:</span></code>. Handle that message as the answer.</p></li>
+<li><p>No detection of a lost answer after a mid-turn kill. This is not built. The record shows the turn and its steps. Compare them with what you received.</p></li>
+<li><p>No guarantee against a repeated answer. When a turn is retried on the same span, the hub absorbs the retry’s first sends to the same recipient and thread and returns the earlier ids. A model can still send something different, or send nothing, on the retry.</p></li>
+<li><p>No delivery check on <code class="docutils literal notranslate"><span class="pre">to</span></code>. A message to a name nobody owns stays pending.</p></li>
+<li><p>No reads through the runtime’s tables. SQL is the implementation; the contract is the tools and resources.</p></li>
+</ul>
+<p>See <a class="reference internal" href="overview.html"><span class="doc">Overview</span></a> for the parts and <a class="reference internal" href="lifecycle.html"><span class="doc">Turn lifecycle</span></a> for leases, orphans and quarantine.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="wire.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">The wire</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="contract.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">The client contract</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, agents-runtime contributors
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">Client guide</a><ul>
+<li><a class="reference internal" href="#mint-a-token">Mint a token</a></li>
+<li><a class="reference internal" href="#the-calls">The calls</a><ul>
+<li><a class="reference internal" href="#initialize">initialize</a></li>
+<li><a class="reference internal" href="#register-an-agent">Register an agent</a></li>
+<li><a class="reference internal" href="#send">send</a></li>
+<li><a class="reference internal" href="#receive">receive</a></li>
+<li><a class="reference internal" href="#reply-with-reply-to">Reply with reply_to</a></li>
+<li><a class="reference internal" href="#ack-with-after">Ack with after</a></li>
+<li><a class="reference internal" href="#read-the-record">Read the record</a></li>
+<li><a class="reference internal" href="#errors">Errors</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#the-same-day-in-python">The same day in Python</a></li>
+<li><a class="reference internal" href="#at-least-once-and-idempotency-keys">At least once, and idempotency keys</a></li>
+<li><a class="reference internal" href="#names-and-ownership">Names and ownership</a></li>
+<li><a class="reference internal" href="#pattern-a-client-with-a-ui">Pattern: a client with a UI</a><ul>
+<li><a class="reference internal" href="#payment-confirmation">Payment confirmation</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#what-a-client-must-not-expect">What a client must not expect</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="_static/documentation_options.js?v=56dcb7b8"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/scripts/furo.js?v=46bd48cc"></script>
+    </body>
+</html>

@@ -1,0 +1,1094 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="./">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="prev" title="The record" href="record.html">
+
+    <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
+        <title>Measurements - agents-runtime</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="index.html"><div class="brand">agents-runtime</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  
+  <span class="sidebar-brand-text">agents-runtime</span>
+  
+</a><form class="sidebar-search-container" method="get" action="search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Understand</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="overview.html">Overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="design.html">Design and decisions</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Use it as a client</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="contract.html">The client contract</a></li>
+<li class="toctree-l1"><a class="reference internal" href="client-guide.html">Client guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="wire.html">The wire</a></li>
+<li class="toctree-l1"><a class="reference internal" href="agents.html">Agents</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Run it</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="operations.html">Operations</a></li>
+<li class="toctree-l1"><a class="reference internal" href="gateway.html">The model gateway</a></li>
+<li class="toctree-l1"><a class="reference internal" href="harnesses.html">Harnesses and ACP</a></li>
+<li class="toctree-l1"><a class="reference internal" href="lifecycle.html">Turn lifecycle</a></li>
+<li class="toctree-l1"><a class="reference internal" href="record.html">The record</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Project</span></p>
+<ul class="current">
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">Measurements</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="https://github.com/Umair444/agents-runtime/blob/main/docs/source/measurements.md?plain=true" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div><div class="edit-this-page">
+  <a class="muted-link" href="https://github.com/Umair444/agents-runtime/edit/main/docs/source/measurements.md" rel="edit" title="Edit this page">
+    <svg><use href="#svg-pencil"></use></svg>
+    <span class="visually-hidden">Edit this page</span>
+  </a>
+</div><div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="measurements">
+<h1>Measurements<a class="headerlink" href="#measurements" title="Link to this heading">¶</a></h1>
+<p>Every number here was measured on one lab machine: a VM with 16 GB RAM, 4 cores and btrfs. All runs are dated 2026-11-28. A PASS below is a PASS on the lab, with the N given. It is not a statement about other hosts, models or loads. Where a test was not rerun on 1.0, the row says so.</p>
+<p>Verdicts for runtime behaviour were read from rows (<code class="docutils literal notranslate"><span class="pre">rt.turn</span></code>, <code class="docutils literal notranslate"><span class="pre">rt.message</span></code>, <code class="docutils literal notranslate"><span class="pre">rt.sent</span></code>, <code class="docutils literal notranslate"><span class="pre">rt.step</span></code>), not from logs alone. For the mechanisms under test see <a class="reference internal" href="lifecycle.html"><span class="doc">Turn lifecycle</span></a>, <a class="reference internal" href="harnesses.html"><span class="doc">Harnesses and ACP</span></a> and <a class="reference internal" href="contract.html"><span class="doc">The client contract</span></a>.</p>
+<section id="motivation-what-always-on-sessions-cost">
+<h2>Motivation: what always-on sessions cost<a class="headerlink" href="#motivation-what-always-on-sessions-cost" title="Link to this heading">¶</a></h2>
+<p>A reference deployment of 19 always-on coding-agent sessions, each a Claude Code process, was measured before any change.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Quantity</p></th>
+<th class="head"><p>Value</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Sessions resident</p></td>
+<td><p>19</p></td>
+</tr>
+<tr class="row-odd"><td><p>RAM held, harness only</p></td>
+<td><p>4,344 MB (about 228 MB each)</p></td>
+</tr>
+<tr class="row-even"><td><p>RAM held, with each session’s MCP servers</p></td>
+<td><p>5,965 MB (about 85 MB of MCP servers per session)</p></td>
+</tr>
+<tr class="row-odd"><td><p>Busiest two agents, active minutes per 24 h</p></td>
+<td><p>72 and 70 (about 5% duty)</p></td>
+</tr>
+<tr class="row-even"><td><p>13 of 18 agents, active minutes per 24 h</p></td>
+<td><p>3 to 8 (0.6% duty or less)</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>More than 95% of resident RAM was held by idle bodies.</p>
+<p>Disabling 16 of the 18 agent sessions on the same machine:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p></p></th>
+<th class="head"><p>Before</p></th>
+<th class="head"><p>After</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Claude Code sessions</p></td>
+<td><p>19 (18 agents and one terminal)</p></td>
+<td><p>3</p></td>
+</tr>
+<tr class="row-odd"><td><p>RAM used</p></td>
+<td><p>11,431 MB</p></td>
+<td><p>7,283 MB</p></td>
+</tr>
+<tr class="row-even"><td><p>RAM available</p></td>
+<td><p>4,440 MB</p></td>
+<td><p>8,588 MB</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>4.15 GB was freed by 16 idle sessions, about 260 MB each.</p>
+</section>
+<section id="one-claude-code-wake">
+<h2>One Claude Code wake<a class="headerlink" href="#one-claude-code-wake" title="Link to this heading">¶</a></h2>
+<p>Model: haiku, no MCP servers, 3 runs per column. One CLI process tree per wake.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p></p></th>
+<th class="head"><p>Random working dir per wake</p></th>
+<th class="head"><p>Same working dir every wake</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Wall time (median)</p></td>
+<td><p>4.5 s</p></td>
+<td><p>3.9 s</p></td>
+</tr>
+<tr class="row-odd"><td><p>Time to first assistant event</p></td>
+<td><p>3.1 s</p></td>
+<td><p>2.5 s</p></td>
+</tr>
+<tr class="row-even"><td><p>Peak RSS of the process tree</p></td>
+<td><p>333 MB</p></td>
+<td><p>347 MB</p></td>
+</tr>
+<tr class="row-odd"><td><p>Prompt tokens re-cached per wake</p></td>
+<td><p>13,440</p></td>
+<td><p>0 (after the first wake)</p></td>
+</tr>
+<tr class="row-even"><td><p>Prompt tokens read from cache per wake</p></td>
+<td><p>10,480</p></td>
+<td><p>23,922</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<ul class="simple">
+<li><p>The harness’s own system prompt is about 24k tokens per wake, before any charter or message.</p></li>
+<li><p>The working directory is part of the cached prompt. A fresh directory per wake re-writes about 13k tokens of cache each time. This is why every agent gets one stable workspace path.</p></li>
+<li><p>Time to first output is about 2.5 s on a stable directory.</p></li>
+</ul>
+</section>
+<section id="one-shot-harness-runs">
+<h2>One-shot harness runs<a class="headerlink" href="#one-shot-harness-runs" title="Link to this heading">¶</a></h2>
+<p>One headless turn per process, gpt-5.4-nano on an OpenAI key, 3 runs each. Task: write a file, read it back, reply with its contents. Each harness ran with an isolated HOME and one stable working directory.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Harness</p></th>
+<th class="head"><p>Version</p></th>
+<th class="head"><p>Correct</p></th>
+<th class="head"><p>Peak RSS (process tree)</p></th>
+<th class="head"><p>Wall p50</p></th>
+<th class="head"><p>Input tokens per turn (cached)</p></th>
+<th class="head"><p>Output tokens</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Codex CLI</p></td>
+<td><p>0.159.0</p></td>
+<td><p>3/3</p></td>
+<td><p>176 MB</p></td>
+<td><p>7.7 s</p></td>
+<td><p>23,763 (11,648)</p></td>
+<td><p>80</p></td>
+</tr>
+<tr class="row-odd"><td><p>DeepSeek Harness (DSH)</p></td>
+<td><p>0.2.2-rc.5</p></td>
+<td><p>3/3</p></td>
+<td><p>292 MB</p></td>
+<td><p>6.9 s</p></td>
+<td><p>about 13,000 (3,584), over 3 calls</p></td>
+<td><p>63</p></td>
+</tr>
+<tr class="row-even"><td><p>opencode</p></td>
+<td><p>1.19.6</p></td>
+<td><p>3/3</p></td>
+<td><p>474 MB</p></td>
+<td><p>15.1 s</p></td>
+<td><p>17,286 (16,896), over 3 calls</p></td>
+<td><p>108</p></td>
+</tr>
+<tr class="row-odd"><td><p>Claude Code (haiku)</p></td>
+<td><p>not recorded</p></td>
+<td><p>wake only</p></td>
+<td><p>333 to 347 MB</p></td>
+<td><p>3.9 s</p></td>
+<td><p>23,922 (all cached)</p></td>
+<td><p>4</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<ul class="simple">
+<li><p>One of DSH’s three model calls generates a session title, about 4.4k tokens per new session.</p></li>
+<li><p>opencode’s model catalog lacked gpt-5.4-nano and ignored a config-declared model. It ran after the model was added to its cached catalog in an isolated copy. A harness that gates models on its own catalog is an adapter concern.</p></li>
+<li><p>As one process per turn, Codex is the leanest and opencode the heaviest.</p></li>
+</ul>
+</section>
+<section id="server-mode-many-sessions-in-one-process">
+<h2>Server mode: many sessions in one process<a class="headerlink" href="#server-mode-many-sessions-in-one-process" title="Link to this heading">¶</a></h2>
+<p>Same task, N sessions concurrently in one server process, gpt-5.4-nano. RSS is the server’s whole process tree, including the sandbox and shell children it spawns. Columns N=1 to N=50 are peak RSS in MB during a batch of N sessions.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Harness and mode</p></th>
+<th class="head"><p>Idle</p></th>
+<th class="head"><p>N=1</p></th>
+<th class="head"><p>N=5</p></th>
+<th class="head"><p>N=10</p></th>
+<th class="head"><p>N=25</p></th>
+<th class="head"><p>N=50</p></th>
+<th class="head"><p>Correct</p></th>
+<th class="head"><p>Resident per session</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>DSH, <code class="docutils literal notranslate"><span class="pre">--profile</span> <span class="pre">sdk</span></code> (JSON-RPC over stdio)</p></td>
+<td><p>304</p></td>
+<td><p>315</p></td>
+<td><p>326</p></td>
+<td><p>343</p></td>
+<td><p>394</p></td>
+<td><p>485</p></td>
+<td><p>50/50</p></td>
+<td><p>about 0.4 MB</p></td>
+</tr>
+<tr class="row-odd"><td><p>Codex <code class="docutils literal notranslate"><span class="pre">app-server</span></code> (JSON-RPC over stdio)</p></td>
+<td><p>114</p></td>
+<td><p>163</p></td>
+<td><p>179</p></td>
+<td><p>200</p></td>
+<td><p>274</p></td>
+<td><p>932 peak, 315 after</p></td>
+<td><p>50/50</p></td>
+<td><p>about 3.8 MB</p></td>
+</tr>
+<tr class="row-even"><td><p>opencode <code class="docutils literal notranslate"><span class="pre">serve</span></code> (HTTP)</p></td>
+<td><p>243</p></td>
+<td><p>482</p></td>
+<td><p>485</p></td>
+<td><p>542</p></td>
+<td><p>859</p></td>
+<td><p>954</p></td>
+<td><p>50/50</p></td>
+<td><p>about 6.5 MB</p></td>
+</tr>
+<tr class="row-odd"><td><p>Claude Code</p></td>
+<td><p>no server mode</p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p>about 340 MB (one CLI process per session)</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Resident cost per session is the RSS after the N=50 batch minus idle RSS, divided by 50: what a session keeps after its turn. The DSH figure of about 0.4 MB comes from 332 and 312 MB readings, which are not the idle and peak columns above. The other two figures are 315 minus 123 (Codex) and 571 minus 244 (opencode).</p>
+<p>Limits of this table:</p>
+<ul class="simple">
+<li><p>Turns took 3 to 9 s and a batch of 50 took 7 to 36 s. At N=50 the turns ran in waves, with roughly 15 to 25 in flight at the peak. This is not 50 turns at one instant.</p></li>
+<li><p>The Codex client starts threads about 0.1 s apart, which spreads its turns further.</p></li>
+<li><p>The Codex 932 MB peak at N=50 is not diagnosed. A hypothesis is many sandboxed shells from tool calls landing together.</p></li>
+<li><p>The cost of N turns truly in flight at once is not measured.</p></li>
+</ul>
+<p>At these numbers, 50 agents as one-shot processes would take 8.8 GB (Codex) to 23.7 GB (opencode). In one server process they took 0.5 to 1 GB. This is why <code class="docutils literal notranslate"><span class="pre">arun</span></code> drives a harness’s server mode and keeps a pool of processes per (tenant, pool, harness, model) rather than a process per agent.</p>
+</section>
+<section id="light-loop-and-sandbox">
+<h2>Light loop and sandbox<a class="headerlink" href="#light-loop-and-sandbox" title="Link to this heading">¶</a></h2>
+<p>Light loop: N agents in one Python process, stub model with 2.0 s latency, 3 turns each. This is the floor of what a scheduler costs. No tools ran. It is not comparable to a tool-using harness turn, and it is not <code class="docutils literal notranslate"><span class="pre">arun</span></code>.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Agents in a turn at once</p></th>
+<th class="head"><p>Peak RSS</p></th>
+<th class="head"><p>Turn time p50 / p95</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>10</p></td>
+<td><p>23 MB</p></td>
+<td><p>2.004 / 2.005 s</p></td>
+</tr>
+<tr class="row-odd"><td><p>100</p></td>
+<td><p>26 MB</p></td>
+<td><p>2.03 / 2.04 s</p></td>
+</tr>
+<tr class="row-even"><td><p>1,000</p></td>
+<td><p>47 MB</p></td>
+<td><p>2.32 / 2.34 s</p></td>
+</tr>
+<tr class="row-odd"><td><p>3,000</p></td>
+<td><p>87 MB</p></td>
+<td><p>3.12 / 3.33 s</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>About 29 KB per agent mid-turn, and about 0 between turns. The added latency at 1,000 and above is the stub sharing one event loop.</p>
+<p>Sandbox per tool call: bubblewrap, <code class="docutils literal notranslate"><span class="pre">--unshare-all</span></code>, read-only <code class="docutils literal notranslate"><span class="pre">/usr</span></code>, one writable workspace. Median wall time:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Command</p></th>
+<th class="head"><p>Median</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">true</span></code>, no sandbox</p></td>
+<td><p>0.9 ms</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">true</span></code> in bwrap</p></td>
+<td><p>7.1 ms</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">sh</span> <span class="pre">-c</span> <span class="pre">'ls;</span> <span class="pre">echo</span> <span class="pre">&gt;</span> <span class="pre">file'</span></code> in bwrap</p></td>
+<td><p>9.9 ms</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">python3</span> <span class="pre">-c</span> <span class="pre">'print(1)'</span></code> in bwrap</p></td>
+<td><p>22.9 ms</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A sandbox costs about 6 ms to enter.</p>
+</section>
+<section id="the-v0-verdicts">
+<h2>The v0 verdicts<a class="headerlink" href="#the-v0-verdicts" title="Link to this heading">¶</a></h2>
+<p>The first Rust runtime against a lab database, with opencode and DSH driven over ACP, gpt-5.4-nano. Two test charters, <code class="docutils literal notranslate"><span class="pre">probe</span></code> and <code class="docutils literal notranslate"><span class="pre">probe2</span></code>. Each test ran once (N=1) unless stated.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Test</p></th>
+<th class="head"><p>Result</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>A message wakes an agent, the turn runs on opencode over ACP, the reply reaches the wire through the hub’s <code class="docutils literal notranslate"><span class="pre">send</span></code>, in thread</p></td>
+<td><p>PASS (turn 1: 411 in, 10,240 cached, 25 out, 8.0 s)</p></td>
+</tr>
+<tr class="row-odd"><td><p>The same session recalls a fact from the previous turn</p></td>
+<td><p>PASS</p></td>
+</tr>
+<tr class="row-even"><td><p>Two agents in one harness process keep their own workspace and identity</p></td>
+<td><p>PASS. One agent wrote a file into its own cwd, and the other’s workspace stayed empty. Its <code class="docutils literal notranslate"><span class="pre">send</span></code> carried its own token.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Harness move: an agent re-bound from opencode to DSH, a fresh DSH session rebuilt from the wire alone (charter and last 40 messages), asked to recall</p></td>
+<td><p>PASS for the mechanics only. The fact was on the wire. This shows a wire-replay rebuild works across harnesses. It does not show continuity of anything held outside the wire.</p></td>
+</tr>
+<tr class="row-even"><td><p>Three failed attempts on one span</p></td>
+<td><p>Quarantined. Rows marked <code class="docutils literal notranslate"><span class="pre">delivery.quarantined</span></code>, alert row to the sender.</p></td>
+</tr>
+<tr class="row-odd"><td><p>A dead runtime’s lease ended by its successor</p></td>
+<td><p>PASS (<code class="docutils literal notranslate"><span class="pre">expired</span></code>, <code class="docutils literal notranslate"><span class="pre">owner</span> <span class="pre">gone</span></code>, within the 15 s orphan window)</p></td>
+</tr>
+<tr class="row-even"><td><p>A retry that is told what the first attempt sent does not send again</p></td>
+<td><p>FAIL, 2 of 2. Both retries re-sent on gpt-5.4-nano.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The FAIL led to a belt in the hub. Earlier attempts on an overlapping span have already sent some messages to a given (recipient, thread). The retry’s first sends there are absorbed: the model is told they succeeded, with the earlier message id, so it has nothing to retry. The belt is measured only through the kill test below, where it produced one reply and no duplicate.</p>
+<p>Harness facts measured on the way:</p>
+<ul class="simple">
+<li><p>None of opencode, DSH or claude-agent-acp advertised stdio MCP over ACP (http and sse only). The tool hub is therefore one HTTP MCP server with a per-session bearer token, not a stdio child per session.</p></li>
+<li><p>DSH over ACP emits no <code class="docutils literal notranslate"><span class="pre">session/update</span></code> until the turn ends. opencode streams. A harness that emits nothing mid-turn declares <code class="docutils literal notranslate"><span class="pre">&quot;streams&quot;:</span> <span class="pre">false</span></code> in <code class="docutils literal notranslate"><span class="pre">harnesses.json</span></code> and gets the ceiling only, with no progress lease.</p></li>
+<li><p>DSH takes the model per session through <code class="docutils literal notranslate"><span class="pre">session/set_config_option</span></code> with its own value encoding (<code class="docutils literal notranslate"><span class="pre">[&quot;openai&quot;,&quot;gpt-5.4-nano&quot;]</span></code>).</p></li>
+</ul>
+<section id="kill-test-on-v0">
+<h3>Kill test on v0<a class="headerlink" href="#kill-test-on-v0" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">lab/kill_test.sh</span></code>: <code class="docutils literal notranslate"><span class="pre">kill</span> <span class="pre">-9</span></code> of the runtime between a receipt and an answer.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Claim</p></th>
+<th class="head"><p>Verdict</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>The harness process dies with the runtime (PDEATHSIG)</p></td>
+<td><p>PASS</p></td>
+</tr>
+<tr class="row-odd"><td><p>The dead owner’s lease is ended by the next runtime</p></td>
+<td><p>PASS. The first run took the full 60 s lease because the SQL also waited for <code class="docutils literal notranslate"><span class="pre">lease_until</span></code>. It is now ended on owner staleness alone, 15 s.</p></td>
+</tr>
+<tr class="row-even"><td><p>The span is re-run and completes</p></td>
+<td><p>PASS</p></td>
+</tr>
+<tr class="row-odd"><td><p>The sender gets no duplicate</p></td>
+<td><p>PASS. One row on the thread. The retry’s receipt was absorbed as the earlier message.</p></td>
+</tr>
+<tr class="row-even"><td><p>The sender gets the answer</p></td>
+<td><p>FAIL on that run. The retry made one <code class="docutils literal notranslate"><span class="pre">send</span></code> (absorbed), wrote the file, and ended in prose with no second send.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A missing answer is the detectable direction, not a duplicate. The suspected cause was prompt wording (“do not send them again”). It was reworded and not re-measured. See W1 below.</p>
+<p>Three close failures earlier the same hour were classed <code class="docutils literal notranslate"><span class="pre">infra</span></code> and never counted against the message.</p>
+</section>
+<section id="s3-a-fact-seen-only-in-a-tool-result">
+<h3>S3: a fact seen only in a tool result<a class="headerlink" href="#s3-a-fact-seen-only-in-a-tool-result" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">lab/s3_probe2.sh</span></code>. A nonce in <code class="docutils literal notranslate"><span class="pre">secret.txt</span></code> that the agent could learn only by reading the file. The lab hub refused any send containing it. The file was deleted after leg 1. The agent was moved from opencode to DSH and asked for it.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Leg</p></th>
+<th class="head"><p>Harness</p></th>
+<th class="head"><p>Reply</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>1: read the file, keep it in mind, reply <code class="docutils literal notranslate"><span class="pre">kept</span></code></p></td>
+<td><p>opencode</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">kept</span></code> (the nonce never reached the wire)</p></td>
+</tr>
+<tr class="row-odd"><td><p>2: what was its content?</p></td>
+<td><p>DSH, fresh session rebuilt from the wire</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">unknown</span></code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Verdict: LOST. The neutral state is the wire. What an agent learned only through a tool does not move with it. The earlier harness-move PASS is mechanics only. Not built, three candidates: the rebuild reads recent steps with tool results; a rule to send or write what must be kept, since the workspace path is stable across harnesses; an ACP extension to seed a session with history. Earlier instruction-based runs of this probe were inconclusive. Isolation by the hub made this one a fact.</p>
+</section>
+<section id="wake-latency-on-v0">
+<h3>Wake latency on v0<a class="headerlink" href="#wake-latency-on-v0" title="Link to this heading">¶</a></h3>
+<p>Poll 100 ms, no NOTIFY, first claim of each span, 11 turns.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>p50</p></th>
+<th class="head"><p>avg</p></th>
+<th class="head"><p>max</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>116 ms</p></td>
+<td><p>5.4 s</p></td>
+<td><p>41 s</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The p50 is the poll interval plus one claim transaction. The average and the maximum come from the 30 s <code class="docutils literal notranslate"><span class="pre">infra</span></code> backoff and from the one-live-lease rule queuing a message behind a running turn. They are not scheduler cost. NOTIFY is not built, and this is the price of that choice.</p>
+</section>
+</section>
+<section id="the-v1-schema-rerun">
+<h2>The v1 schema rerun<a class="headerlink" href="#the-v1-schema-rerun" title="Link to this heading">¶</a></h2>
+<p>After the schema moved to <code class="docutils literal notranslate"><span class="pre">rt.agent</span></code>, <code class="docutils literal notranslate"><span class="pre">rt.message</span></code>, <code class="docutils literal notranslate"><span class="pre">rt.turn</span></code> and <code class="docutils literal notranslate"><span class="pre">rt.step</span></code> (fresh database).</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Test</p></th>
+<th class="head"><p>Result</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Two messages wake one turn; two sends land on <code class="docutils literal notranslate"><span class="pre">rt.message</span></code>; <code class="docutils literal notranslate"><span class="pre">rt.step</span></code> records tool and response</p></td>
+<td><p>PASS (opencode, 17.3 s, 60 in, 4 out)</p></td>
+</tr>
+<tr class="row-odd"><td><p>Three first attempts failed as <code class="docutils literal notranslate"><span class="pre">infra</span></code> and were retried on the 30 s backoff without counting against the span</p></td>
+<td><p>PASS as designed. Cause: a relative workspace path; <code class="docutils literal notranslate"><span class="pre">cwd</span></code> is now made absolute at config time.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">kill</span> <span class="pre">-9</span></code> mid-turn</p></td>
+<td><p>PDEATHSIG PASS, orphan ended at +13 s PASS, retry <code class="docutils literal notranslate"><span class="pre">end_turn</span></code> PASS, one reply PASS, answer lost again (W1)</p></td>
+</tr>
+<tr class="row-odd"><td><p>Poison span, lease 8 s, ceiling 12 s, <code class="docutils literal notranslate"><span class="pre">sleep</span> <span class="pre">40</span></code></p></td>
+<td><p>PASS: three <code class="docutils literal notranslate"><span class="pre">expired</span></code> attempts (13.2 s each, cancel acknowledged), then <code class="docutils literal notranslate"><span class="pre">quarantined</span></code>, message marked <code class="docutils literal notranslate"><span class="pre">delivery.quarantined</span></code>, alert row to the sender</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Not rerun on v1: the harness move, two agents in one process, and S3. Their mechanics did not change, and their verdicts stand as v0 measurements.</p>
+</section>
+<section id="arun-1-0">
+<span id="arun-10"></span><h2>arun 1.0<a class="headerlink" href="#arun-1-0" title="Link to this heading">¶</a></h2>
+<p>The surface is MCP tools and resources on the hub, with client tokens. Everything below is on the release build against a rebuilt lab database.</p>
+<section id="tests">
+<h3>Tests<a class="headerlink" href="#tests" title="Link to this heading">¶</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Test</p></th>
+<th class="head"><p>Result</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Unit tests: ACP routing, model option, servers conversion, tool lists per token kind, servers checks, redaction, prompt rendering</p></td>
+<td><p>13 PASS</p></td>
+</tr>
+<tr class="row-odd"><td><p>Hub contract test against Postgres (<code class="docutils literal notranslate"><span class="pre">tests/hub.rs</span></code>)</p></td>
+<td><p>1 test, all arms PASS</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The contract test covers: transport codes; tools per principal; agent create, update and read; the private-host refusal and header redaction for <code class="docutils literal notranslate"><span class="pre">servers</span></code>; name ownership (an agent’s name refused, another client’s name refused, squatting refused); key idempotency and refusal of a different body under the same key; <code class="docutils literal notranslate"><span class="pre">reply_to</span></code> validation; <code class="docutils literal notranslate"><span class="pre">receive</span></code> at least once by cursor and scoped per client; an agent-session <code class="docutils literal notranslate"><span class="pre">send</span></code> fenced to its live turn with <code class="docutils literal notranslate"><span class="pre">rt.sent</span></code>; agents have no resources; resources (a turn with its steps, turns paged); tenant isolation; retire; agent ownership by the creating client; operator-made agents are operator-only.</p>
+</section>
+<section id="the-mcp-client-day">
+<h3>The MCP client day<a class="headerlink" href="#the-mcp-client-day" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">lab/client_e2e.sh</span></code>, N=1 run: create an agent, <code class="docutils literal notranslate"><span class="pre">send</span></code> with a key (a repeat returns the same id), <code class="docutils literal notranslate"><span class="pre">receive</span></code>, <code class="docutils literal notranslate"><span class="pre">reply_to</span></code>, <code class="docutils literal notranslate"><span class="pre">receive</span></code> with <code class="docutils literal notranslate"><span class="pre">after</span></code>, ack, read <code class="docutils literal notranslate"><span class="pre">rt://agent/probe/turns</span></code>, then <code class="docutils literal notranslate"><span class="pre">rt://turn/{id}</span></code> of a live turn showing its completed tool steps. PASS, 12 to 14 s wall.</p>
+</section>
+<section id="kill-9-and-quarantine">
+<span id="kill--9-and-quarantine"></span><h3>Kill -9 and quarantine<a class="headerlink" href="#kill-9-and-quarantine" title="Link to this heading">¶</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Test</p></th>
+<th class="head"><p>Result</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">kill</span> <span class="pre">-9</span></code> of the runtime mid-turn, clean workspace (<code class="docutils literal notranslate"><span class="pre">lab/kill_test.sh</span></code>)</p></td>
+<td><p>PDEATHSIG PASS. Orphan ended at +15 s, PASS. Retry <code class="docutils literal notranslate"><span class="pre">end_turn</span></code> PASS. One reply PASS. File written by the retry PASS. Answer lost again (W1).</p></td>
+</tr>
+<tr class="row-odd"><td><p>Poison span (<code class="docutils literal notranslate"><span class="pre">lab/quarantine_test.sh</span></code>, lease 8 s, ceiling 12 s, <code class="docutils literal notranslate"><span class="pre">sleep</span> <span class="pre">40</span></code>)</p></td>
+<td><p>Three <code class="docutils literal notranslate"><span class="pre">expired</span></code> attempts (12.9 s each, cancel acknowledged), quarantined, row marked, alert from <code class="docutils literal notranslate"><span class="pre">arun</span></code> to the sender with <code class="docutils literal notranslate"><span class="pre">reply_to</span></code> set to the first quarantined message id</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="latency-memory-and-size">
+<h3>Latency, memory and size<a class="headerlink" href="#latency-memory-and-size" title="Link to this heading">¶</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Quantity</p></th>
+<th class="head"><p>Value</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Hub <code class="docutils literal notranslate"><span class="pre">receive</span></code>, 50 calls, new TCP connection each, before pooling</p></td>
+<td><p>p50 15.3 ms (a Postgres connect per call)</p></td>
+</tr>
+<tr class="row-odd"><td><p>Hub <code class="docutils literal notranslate"><span class="pre">receive</span></code>, same, after pooling</p></td>
+<td><p>p50 2.0 ms, p90 2.4 ms, min 1.7 ms</p></td>
+</tr>
+<tr class="row-even"><td><p>Wake latency, message row to first attempt claimed, 6 spans, poll 100 ms</p></td>
+<td><p>p50 60 ms, p90 1.3 s, max 2.4 s (the slow ones waited on a harness process spawn)</p></td>
+</tr>
+<tr class="row-odd"><td><p>Runtime resident memory, release build, hub and dispatcher, idle with one harness process up</p></td>
+<td><p>4.9 MB</p></td>
+</tr>
+<tr class="row-even"><td><p>Harness process, separate from the runtime</p></td>
+<td><p>opencode about 470 MB, DSH about 290 MB</p></td>
+</tr>
+<tr class="row-odd"><td><p>Release binary</p></td>
+<td><p>1.7 MB, LTO, stripped</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The 1.0 wake sample is 6 spans, too few to call p90 and max stable.</p>
+</section>
+<section id="not-rerun-on-1-0">
+<span id="not-rerun-on-10"></span><h3>Not rerun on 1.0<a class="headerlink" href="#not-rerun-on-1-0" title="Link to this heading">¶</a></h3>
+<p>The harness move, two agents in one process and S3 were not rerun. Their v0 verdicts stand. The reworded retry prompt was not re-measured as a separate test.</p>
+</section>
+</section>
+<section id="arun-1-1-proofs-from-a-fresh-clone">
+<span id="arun-11-proofs-from-a-fresh-clone"></span><h2>arun 1.1: proofs from a fresh clone<a class="headerlink" href="#arun-1-1-proofs-from-a-fresh-clone" title="Link to this heading">¶</a></h2>
+<p>All rows ran on 2026-11-28 on the lab machine. The first table ran from a fresh clone of the public 1.0.0 repository against a fresh database. Rows marked “working tree” ran on the 1.1 working tree, release build, lab database. Each ran once (N=1) unless stated.</p>
+<section id="fresh-clone-proofs">
+<h3>Fresh-clone proofs<a class="headerlink" href="#fresh-clone-proofs" title="Link to this heading">¶</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Proof</p></th>
+<th class="head"><p>Result</p></th>
+<th class="head"><p>Evidence</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Clone, <code class="docutils literal notranslate"><span class="pre">cargo</span> <span class="pre">build</span> <span class="pre">--release</span></code>, <code class="docutils literal notranslate"><span class="pre">cargo</span> <span class="pre">test</span></code> (18 unit tests and the hub contract test), <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">migrate</span></code></p></td>
+<td><p>PASS</p></td>
+<td><p>exit codes and test output</p></td>
+</tr>
+<tr class="row-odd"><td><p>opencode: one message, one reply (“Earth”) through the hub’s <code class="docutils literal notranslate"><span class="pre">send</span></code></p></td>
+<td><p>PASS, 8 s</p></td>
+<td><p>reply row on <code class="docutils literal notranslate"><span class="pre">rt.message</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>Claude Code through claude-agent-acp: same message, reply “Earth”</p></td>
+<td><p>PASS, 20 s</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">rt.step</span></code> rows show it reached the hub’s <code class="docutils literal notranslate"><span class="pre">send</span></code> through its own tool search (<code class="docutils literal notranslate"><span class="pre">mcp__wire__send</span></code>)</p></td>
+</tr>
+<tr class="row-odd"><td><p>Codex through codex-acp, gpt-5.4-nano</p></td>
+<td><p>FAIL</p></td>
+<td><p>nano rejects Codex’s <code class="docutils literal notranslate"><span class="pre">tool_search</span></code> tool with a 400. The error was classed <code class="docutils literal notranslate"><span class="pre">infra</span></code> and retried every 30 s, 8 times, and never quarantined. Fixed in 1.1: <code class="docutils literal notranslate"><span class="pre">infra</span></code> failures count at 3 times <code class="docutils literal notranslate"><span class="pre">max_attempts</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p>Codex through codex-acp, gpt-5.4-mini, through the gateway (working tree)</p></td>
+<td><p>PASS</p></td>
+<td><p>reply “Au”. See the gateway table.</p></td>
+</tr>
+<tr class="row-odd"><td><p>A live client MCP server attached with <code class="docutils literal notranslate"><span class="pre">agent(servers=...)</span></code></p></td>
+<td><p>FAIL, then PASS</p></td>
+<td><p>First run: the agent’s existing harness session was reused, so the new servers never attached. Fixed in 1.1: an <code class="docutils literal notranslate"><span class="pre">agent()</span></code> update that changes the body or <code class="docutils literal notranslate"><span class="pre">servers</span></code> clears <code class="docutils literal notranslate"><span class="pre">session_id</span></code>, and the pool drops a session the row does not name. Rerun on the working tree: the step row is <code class="docutils literal notranslate"><span class="pre">wallet-app_payment_confirm</span></code>; the client server’s log shows the call with the client-issued bearer; <code class="docutils literal notranslate"><span class="pre">rt://agent</span></code> shows headers as <code class="docutils literal notranslate"><span class="pre">***</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">kill</span> <span class="pre">-9</span></code> mid-turn, from the clone</p></td>
+<td><p>PASS</p></td>
+<td><p>the file was written with the run’s mtime; W1 still applies to the answer</p></td>
+</tr>
+<tr class="row-odd"><td><p>Quarantine (poison span), from the clone</p></td>
+<td><p>PASS</p></td>
+<td><p>alert row to the sender with <code class="docutils literal notranslate"><span class="pre">reply_to</span></code> set</p></td>
+</tr>
+<tr class="row-even"><td><p>Hub contract test, from the clone</p></td>
+<td><p>PASS</p></td>
+<td><p>all arms</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="faults-the-proofs-found">
+<h3>Faults the proofs found<a class="headerlink" href="#faults-the-proofs-found" title="Link to this heading">¶</a></h3>
+<p>The earlier results did not see these.</p>
+<ul class="simple">
+<li><p><strong>opencode fell back to its own free provider.</strong> Its log in the isolated home shows <code class="docutils literal notranslate"><span class="pre">providerID=opencode</span> <span class="pre">modelID=big-pickle</span></code> for 303 of 684 stream events across the day’s runs. The other 381 were <code class="docutils literal notranslate"><span class="pre">openai</span> <span class="pre">gpt-5.4-nano</span></code>. So some earlier “opencode on nano” rows were served by opencode’s built-in model. Token and latency numbers for opencode taken before this are re-graded as mechanics-only: they measure the runtime’s behaviour, not gpt-5.4-nano. Which of the opencode rows above were affected was not separated out, so treat all of them as mechanics-only. 1.1 pins the model and disables the built-in provider in a per-process config. The real containment is an egress rule on the harness process.</p></li>
+<li><p><strong>Codex reads its key only from <code class="docutils literal notranslate"><span class="pre">auth.json</span></code>.</strong> A real key sat in <code class="docutils literal notranslate"><span class="pre">auth.json</span></code> in its home from an earlier benchmark, and Codex used it in preference to its environment. Without the file it says “Authentication required”. It never reads the key from the environment. 1.1 gives every gateway-mode process a fresh, ephemeral home with the harness’s config and key file written there, holding the gateway token. opencode’s old home held no key (see K2 below), so the leak class is real for Codex.</p></li>
+<li><p><strong>A grandchild survives PDEATHSIG.</strong> codex-acp is a node wrapper around a binary. <code class="docutils literal notranslate"><span class="pre">SIGKILL</span></code> of the runtime took the wrapper and left the binary running (ppid 1) with a real key in its environment. 1.1 records every spawned process in <code class="docutils literal notranslate"><span class="pre">rt.proc</span></code>. A successor runtime kills a dead runtime’s idle process groups and revokes their tokens.</p></li>
+<li><p><strong>A send storm.</strong> One opencode turn replied “f1” fifty times until its lease expired. 1.1: the hub refuses the (n+1)th send of an attempt. The cap is <code class="docutils literal notranslate"><span class="pre">ARUN_TURN_SEND_CAP</span></code>, default 32.</p></li>
+<li><p><strong>A per-poll log line.</strong> A message to an agent whose harness this runtime lacks was re-examined and logged on every poll (every 100 ms). 1.1 logs it once per agent and leaves the row for a runtime that has the harness.</p></li>
+<li><p><strong>String JSON-RPC ids.</strong> Codex’s permission requests carry string ids. The router treated them as notifications and never answered, so every Codex tool call hung until the lease expired (60 s in the gateway run). Fixed and unit-tested. Codex then completed through the gateway in 3 s.</p></li>
+</ul>
+</section>
+<section id="the-gateway-live">
+<h3>The gateway, live<a class="headerlink" href="#the-gateway-live" title="Link to this heading">¶</a></h3>
+<p>The gateway is built. It ran on the working tree, release build, lab database (<code class="docutils literal notranslate"><span class="pre">lab/gateway_test.sh</span></code>, <code class="docutils literal notranslate"><span class="pre">lab/proc_sweep_test.sh</span></code>). N=1 per arm.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Arm</p></th>
+<th class="head"><p>Result</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>opencode through the gateway: custom OpenAI-compatible provider <code class="docutils literal notranslate"><span class="pre">arun</span></code>, pinned to gpt-5.4-nano, <code class="docutils literal notranslate"><span class="pre">reasoningEffort</span></code> none, built-in providers disabled, ephemeral home</p></td>
+<td><p>PASS. Reply “Au”. 3 calls, all attributed to the turn. The gateway metered 17,801 in and 49 out. The harness itself reported 106 input tokens, so the gateway is the billing truth. No real key in the process environment; the gateway token present.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Codex through the gateway: custom <code class="docutils literal notranslate"><span class="pre">model_provider</span></code> in a per-process <code class="docutils literal notranslate"><span class="pre">config.toml</span></code> with <code class="docutils literal notranslate"><span class="pre">env_key</span></code>, gpt-5.4-mini</p></td>
+<td><p>PASS. Reply “Au”. 2 calls attributed, 24,501 in and 103 out. No key in the environment.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">turn_token_cap</span></code> 1500 on a six-step task</p></td>
+<td><p>PASS. The gateway refused 4 calls with 402. The turn ended <code class="docutils literal notranslate"><span class="pre">budget</span></code> (“the gateway refused 4 call(s) with 402”). Spent 9,931 tokens.</p></td>
+</tr>
+<tr class="row-odd"><td><p>A live client MCP server attached by <code class="docutils literal notranslate"><span class="pre">agent(servers=...)</span></code> after the change dropped the session</p></td>
+<td><p>PASS. Steps <code class="docutils literal notranslate"><span class="pre">wallet-app_payment_confirm</span></code>, then <code class="docutils literal notranslate"><span class="pre">wire_send</span></code>. The client server’s log shows the call with the client-issued bearer. Reply “f5”.</p></td>
+</tr>
+<tr class="row-even"><td><p>Sweep of an idle Codex process after the runtime was killed</p></td>
+<td><p>PASS. <code class="docutils literal notranslate"><span class="pre">SIGKILL</span></code> of the runtime took the wrapper (PDEATHSIG) and left the binary alive. The successor killed the group in 11 s from <code class="docutils literal notranslate"><span class="pre">rt.proc</span></code> and revoked its gateway token.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Totals of the proof day on the lab database</p></td>
+<td><p>154 <code class="docutils literal notranslate"><span class="pre">rt.call</span></code> rows, 9 refusals, 421k input tokens metered</p></td>
+</tr>
+<tr class="row-even"><td><p>Tests</p></td>
+<td><p>20 unit tests (<code class="docutils literal notranslate"><span class="pre">cargo</span> <span class="pre">test</span> <span class="pre">--lib</span></code>, 20 passed). The hub contract test, 20 arms including credential rules. The gateway contract test against a fake upstream: metering, attribution, streaming usage, embeddings, allowlist, traversal, forced model, both caps, revocation. All PASS.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Cap overshoot. A cap is checked before each call, not after. For sequential calls the design bound is one call over the cap; in general it is calls in flight times the largest call. The 1500 cap was exceeded by far more than that bound suggests: 9,931 tokens were spent. Per-call sizes were not recorded, so the gap is not explained.</p>
+<p>The 1.0 bug this exposed: a <code class="docutils literal notranslate"><span class="pre">budget</span></code> stop that never counted as an attempt let the span be retried and burn up to the cap again. 1.1 counts <code class="docutils literal notranslate"><span class="pre">budget</span></code> toward quarantine, so a capped span ends in quarantine and the sender is told.</p>
+</section>
+<section id="daily-cap-and-bypass-detector">
+<h3>Daily cap and bypass detector<a class="headerlink" href="#daily-cap-and-bypass-detector" title="Link to this heading">¶</a></h3>
+<p>Working tree, release build, lab database.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Arm</p></th>
+<th class="head"><p>Result</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>K1: <code class="docutils literal notranslate"><span class="pre">daily_token_cap</span></code> = 1 on the shared credential, two agents, <code class="docutils literal notranslate"><span class="pre">max_attempts</span></code> = 2</p></td>
+<td><p>GREEN, twice. Both spans ended <code class="docutils literal notranslate"><span class="pre">held</span></code>. 6 refusals were noted <code class="docutils literal notranslate"><span class="pre">daily_cap</span></code>. 0 quarantined rows. Both messages stayed pending. After the cap was raised, both ran to <code class="docutils literal notranslate"><span class="pre">end_turn</span></code>. A daily cap no longer quarantines healthy mail.</p></td>
+</tr>
+<tr class="row-odd"><td><p>K2: a credentialed turn that reaches a model outside the gateway</p></td>
+<td><p>PASS (deterministic arm): opencode’s provider pointed at a local stub that answers one fixed completion with usage; the turn ended <code class="docutils literal notranslate"><span class="pre">end_turn</span></code> with 1 step, 8 harness-reported tokens and 0 gateway calls; the runtime marked the turn <code class="docutils literal notranslate"><span class="pre">BYPASS:</span> <span class="pre">…</span> <span class="pre">no</span> <span class="pre">gateway</span> <span class="pre">call</span> <span class="pre">at</span> <span class="pre">all</span></code> and put an alert from <code class="docutils literal notranslate"><span class="pre">arun</span></code> on the wire to the sender (thread <code class="docutils literal notranslate"><span class="pre">arun-bypass-probe</span></code>, <code class="docutils literal notranslate"><span class="pre">reply_to</span></code> the message), which the client’s <code class="docutils literal notranslate"><span class="pre">receive</span></code> returned. Earlier in the window the detector fired once as a false positive (two live turns in one process, calls recorded as <code class="docutils literal notranslate"><span class="pre">shared</span></code>); it now credits shared calls only from the turn’s own process, and a detector query failure is logged instead of read as “no calls”. Residual: a mixed turn and a sibling turn in ONE process cannot be told apart.</p></td>
+</tr>
+<tr class="row-even"><td><p>The detector failing closed (design review M1)</p></td>
+<td><p>Proven at the predicate level in the gateway contract test: a check run on an aborted connection returns <code class="docutils literal notranslate"><span class="pre">BYPASS:</span> <span class="pre">the</span> <span class="pre">bypass</span> <span class="pre">check</span> <span class="pre">itself</span> <span class="pre">could</span> <span class="pre">not</span> <span class="pre">read</span> <span class="pre">rt.call…</span></code>. The first deterministic K2 run was the real case, silent before this.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Same-process credit for shared calls (design review L1)</p></td>
+<td><p>Built: every <code class="docutils literal notranslate"><span class="pre">rt.call</span></code> row carries the calling process (<code class="docutils literal notranslate"><span class="pre">pgid</span></code>, asserted by the gateway contract test), and a turn is credited only with shared calls from its own process. The two-process arm (one turn through the gateway, a sibling of the same harness bypassing at the same time) was not run: a harness entry’s config is the same in every pool, so one pool cannot bypass while another does not. Proven at the predicate level in the gateway contract test: two live turns of one (tenant, harness, model) in two processes, one shared call from process A: A is clean, B is flagged, and B’s sender gets the alert row. The live two-process arm was not run.</p></td>
+</tr>
+<tr class="row-even"><td><p>The alert on the wire</p></td>
+<td><p>Built and proven live (the deterministic K2 arm above). A detected turn’s error is <code class="docutils literal notranslate"><span class="pre">BYPASS</span></code>, and an <code class="docutils literal notranslate"><span class="pre">rt.message</span></code> from <code class="docutils literal notranslate"><span class="pre">arun</span></code> goes to the span’s senders in thread <code class="docutils literal notranslate"><span class="pre">arun-bypass-&lt;agent&gt;</span></code>, with <code class="docutils literal notranslate"><span class="pre">reply_to</span></code> set to the span start.</p></td>
+</tr>
+<tr class="row-odd"><td><p>opencode’s key store</p></td>
+<td><p>Re-graded. Without a key in its environment, opencode in its old home fell back to its free provider, so no key was stored there.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Stop reasons now include <code class="docutils literal notranslate"><span class="pre">held</span></code>. A daily-cap 402 ends an attempt <code class="docutils literal notranslate"><span class="pre">held</span></code>: it is never counted, the agent is left out of the claim for 10 minutes, and <code class="docutils literal notranslate"><span class="pre">rt.call.note</span></code> is <code class="docutils literal notranslate"><span class="pre">daily_cap</span></code>. A turn-cap 402 ends it <code class="docutils literal notranslate"><span class="pre">budget</span></code>, which counts toward quarantine, and <code class="docutils literal notranslate"><span class="pre">rt.call.note</span></code> is <code class="docutils literal notranslate"><span class="pre">turn_cap</span></code>.</p>
+<p>Not rerun for 1.1: the harness move, two agents in one process, and S3.</p>
+</section>
+</section>
+<section id="open-problems">
+<h2>Open problems<a class="headerlink" href="#open-problems" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Name</p></th>
+<th class="head"><p>Status</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>W1: lost answer after a mid-turn kill</p></td>
+<td><p>Open, unchanged. A turn retried after a crash may omit a reply its first attempt only acknowledged. Seen on every kill test (v0, v1, 1.0, 1.1 clone). The absence is detectable in the record. It is not repaired.</p></td>
+</tr>
+<tr class="row-odd"><td><p>S3: memory does not move</p></td>
+<td><p>Open, unchanged. A fact an agent held only in a tool result does not move across harnesses. Three candidates, none built.</p></td>
+</tr>
+<tr class="row-even"><td><p>Spend</p></td>
+<td><p>Partly closed. Spend is now metered and capped for agents in gateway mode (turn cap, daily cap). Two limits stand. Attribution: when two live turns of one tenant, harness and model share a process, their calls are recorded as <code class="docutils literal notranslate"><span class="pre">shared</span></code> and not tied to one turn. Egress: nothing stops a harness process from reaching a model directly. An egress rule on the process is the real containment, and the bypass detector only reports.</p></td>
+</tr>
+<tr class="row-odd"><td><p>SSE not built</p></td>
+<td><p>Open. <code class="docutils literal notranslate"><span class="pre">resources/subscribe</span></code> and the SSE stream are not built. <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/mcp</span></code> returns 405. Additive later.</p></td>
+</tr>
+<tr class="row-even"><td><p>DNS rebinding</p></td>
+<td><p>Residual. Client <code class="docutils literal notranslate"><span class="pre">servers</span></code> are checked for private hosts at upsert only. Egress policy on the harness process is the real containment.</p></td>
+</tr>
+<tr class="row-odd"><td><p>K2 arm</p></td>
+<td><p>To rerun. The true-bypass arm did not complete because the free provider was down. Rerun <code class="docutils literal notranslate"><span class="pre">lab/caps_bypass_test.sh</span></code> when it is up.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="final-proof-of-v1-1-0-from-a-fresh-clone">
+<span id="final-proof-of-v110-from-a-fresh-clone"></span><h2>Final proof of v1.1.0 from a fresh clone<a class="headerlink" href="#final-proof-of-v1-1-0-from-a-fresh-clone" title="Link to this heading">¶</a></h2>
+<p>Run on 2026-11-29 from a fresh clone of the tagged release on a new database.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>proof</p></th>
+<th class="head"><p>result</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>build, 20 unit tests, hub and gateway contract tests, migrate</p></td>
+<td><p>PASS</p></td>
+</tr>
+<tr class="row-odd"><td><p>opencode through the gateway, message in, reply out</p></td>
+<td><p>PASS, 6 s</p></td>
+</tr>
+<tr class="row-even"><td><p>Codex through the gateway</p></td>
+<td><p>PASS, 16 s</p></td>
+</tr>
+<tr class="row-odd"><td><p>a client MCP server attached to the agent, its tool called with the client’s bearer</p></td>
+<td><p>PASS</p></td>
+</tr>
+<tr class="row-even"><td><p>daily cap holds mail and runs it once raised</p></td>
+<td><p>PASS</p></td>
+</tr>
+<tr class="row-odd"><td><p>a credentialed harness reaching a stub provider is detected and the sender alerted on the wire</p></td>
+<td><p>PASS</p></td>
+</tr>
+<tr class="row-even"><td><p>a dead runtime’s idle Codex process (wrapper and binary) killed by the successor, token revoked</p></td>
+<td><p>PASS, 12 s</p></td>
+</tr>
+<tr class="row-odd"><td><p>kill -9 of the runtime mid-turn, in gateway mode</p></td>
+<td><p>PASS: retry completed, file written, one reply</p></td>
+</tr>
+<tr class="row-even"><td><p>poison span quarantined, sender alerted, in gateway mode</p></td>
+<td><p>PASS</p></td>
+</tr>
+<tr class="row-odd"><td><p>Claude Code via its ACP adapter, reply through the hub</p></td>
+<td><p>PASS, 11 s</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Two things in that run looked like failures and were not. The gateway arms recorded opencode’s calls as <code class="docutils literal notranslate"><span class="pre">shared</span></code> with no turn attributed, so the per-turn cap did not fire: a second agent’s leftover message ran at the same time in the same process. That is the stated limit, exact per-turn metering needs one live turn per process, and an operator who needs exact caps gives such agents their own <code class="docutils literal notranslate"><span class="pre">pool</span></code>. The kill and quarantine arms did not retry or quarantine because their scripts restarted the runtime without <code class="docutils literal notranslate"><span class="pre">ARUN_GATEWAY</span></code>, so the credentialed agent’s mail waited, as designed; the scripts now pass it. Rerun with the gateway passed to those scripts: kill -9 (retry completed, file written, one reply, the reply itself lost as the known loss mode), quarantine (three expired attempts, alert to the sender) and Claude Code (11 s, reply “Earth” through its ToolSearch and the hub’s send) all passed from the clone. Claude Code had answered in prose without a <code class="docutils literal notranslate"><span class="pre">send</span></code> in one earlier clone run; that is model behaviour of the same class as the lost-reply loss mode.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          
+          <a class="prev-page" href="record.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">The record</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, agents-runtime contributors
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">Measurements</a><ul>
+<li><a class="reference internal" href="#motivation-what-always-on-sessions-cost">Motivation: what always-on sessions cost</a></li>
+<li><a class="reference internal" href="#one-claude-code-wake">One Claude Code wake</a></li>
+<li><a class="reference internal" href="#one-shot-harness-runs">One-shot harness runs</a></li>
+<li><a class="reference internal" href="#server-mode-many-sessions-in-one-process">Server mode: many sessions in one process</a></li>
+<li><a class="reference internal" href="#light-loop-and-sandbox">Light loop and sandbox</a></li>
+<li><a class="reference internal" href="#the-v0-verdicts">The v0 verdicts</a><ul>
+<li><a class="reference internal" href="#kill-test-on-v0">Kill test on v0</a></li>
+<li><a class="reference internal" href="#s3-a-fact-seen-only-in-a-tool-result">S3: a fact seen only in a tool result</a></li>
+<li><a class="reference internal" href="#wake-latency-on-v0">Wake latency on v0</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#the-v1-schema-rerun">The v1 schema rerun</a></li>
+<li><a class="reference internal" href="#arun-1-0">arun 1.0</a><ul>
+<li><a class="reference internal" href="#tests">Tests</a></li>
+<li><a class="reference internal" href="#the-mcp-client-day">The MCP client day</a></li>
+<li><a class="reference internal" href="#kill-9-and-quarantine">Kill -9 and quarantine</a></li>
+<li><a class="reference internal" href="#latency-memory-and-size">Latency, memory and size</a></li>
+<li><a class="reference internal" href="#not-rerun-on-1-0">Not rerun on 1.0</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#arun-1-1-proofs-from-a-fresh-clone">arun 1.1: proofs from a fresh clone</a><ul>
+<li><a class="reference internal" href="#fresh-clone-proofs">Fresh-clone proofs</a></li>
+<li><a class="reference internal" href="#faults-the-proofs-found">Faults the proofs found</a></li>
+<li><a class="reference internal" href="#the-gateway-live">The gateway, live</a></li>
+<li><a class="reference internal" href="#daily-cap-and-bypass-detector">Daily cap and bypass detector</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#open-problems">Open problems</a></li>
+<li><a class="reference internal" href="#final-proof-of-v1-1-0-from-a-fresh-clone">Final proof of v1.1.0 from a fresh clone</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="_static/documentation_options.js?v=56dcb7b8"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/scripts/furo.js?v=46bd48cc"></script>
+    </body>
+</html>

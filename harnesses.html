@@ -1,0 +1,715 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="./">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="next" title="Turn lifecycle" href="lifecycle.html"><link rel="prev" title="The model gateway" href="gateway.html">
+
+    <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
+        <title>Harnesses and ACP - agents-runtime</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="index.html"><div class="brand">agents-runtime</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  
+  <span class="sidebar-brand-text">agents-runtime</span>
+  
+</a><form class="sidebar-search-container" method="get" action="search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Understand</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="overview.html">Overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="design.html">Design and decisions</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Use it as a client</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="contract.html">The client contract</a></li>
+<li class="toctree-l1"><a class="reference internal" href="client-guide.html">Client guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="wire.html">The wire</a></li>
+<li class="toctree-l1"><a class="reference internal" href="agents.html">Agents</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Run it</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="operations.html">Operations</a></li>
+<li class="toctree-l1"><a class="reference internal" href="gateway.html">The model gateway</a></li>
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">Harnesses and ACP</a></li>
+<li class="toctree-l1"><a class="reference internal" href="lifecycle.html">Turn lifecycle</a></li>
+<li class="toctree-l1"><a class="reference internal" href="record.html">The record</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Project</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="measurements.html">Measurements</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="https://github.com/Umair444/agents-runtime/blob/main/docs/source/harnesses.md?plain=true" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div><div class="edit-this-page">
+  <a class="muted-link" href="https://github.com/Umair444/agents-runtime/edit/main/docs/source/harnesses.md" rel="edit" title="Edit this page">
+    <svg><use href="#svg-pencil"></use></svg>
+    <span class="visually-hidden">Edit this page</span>
+  </a>
+</div><div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="harnesses-and-acp">
+<h1>Harnesses and ACP<a class="headerlink" href="#harnesses-and-acp" title="Link to this heading">¶</a></h1>
+<p>A harness is a coding-agent program that runs one agent turn. The runtime drives it over the Agent Client Protocol (ACP), JSON-RPC over the harness’s stdin and stdout. The client sends <code class="docutils literal notranslate"><span class="pre">initialize</span></code>, <code class="docutils literal notranslate"><span class="pre">session/new</span></code>, <code class="docutils literal notranslate"><span class="pre">session/set_config_option</span></code>, <code class="docutils literal notranslate"><span class="pre">session/prompt</span></code> and the notification <code class="docutils literal notranslate"><span class="pre">session/cancel</span></code>. It receives <code class="docutils literal notranslate"><span class="pre">session/update</span></code> and <code class="docutils literal notranslate"><span class="pre">session/request_permission</span></code>. It uses no other ACP method. The ACP client is <code class="docutils literal notranslate"><span class="pre">src/acp.rs</span></code>; the process pool is <code class="docutils literal notranslate"><span class="pre">src/pool.rs</span></code>.</p>
+<p>An agent is a row in <code class="docutils literal notranslate"><span class="pre">rt.agent</span></code>; its <code class="docutils literal notranslate"><span class="pre">harness</span></code> and <code class="docutils literal notranslate"><span class="pre">model</span></code> columns pick its body. See <a class="reference internal" href="agents.html"><span class="doc">Agents</span></a> for the row and <a class="reference internal" href="design.html"><span class="doc">Design and decisions</span></a> for the rationale.</p>
+<section id="harnesses-json">
+<span id="harnessesjson"></span><h2>harnesses.json<a class="headerlink" href="#harnesses-json" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">run</span></code> reads <code class="docutils literal notranslate"><span class="pre">harnesses.json</span></code> at startup. The path is <code class="docutils literal notranslate"><span class="pre">ARUN_HARNESSES</span></code>, default <code class="docutils literal notranslate"><span class="pre">&lt;ARUN_HOME&gt;/harnesses.json</span></code>. The file is a JSON object from harness name to spec. A missing or invalid file stops <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">run</span></code>.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">argv</span></code></p></td>
+<td><p>required</p></td>
+<td><p>Command and arguments to spawn.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">env</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{}</span></code></p></td>
+<td><p>Environment variables set in the harness process.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pass</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">[]</span></code></p></td>
+<td><p>Names of runtime environment variables copied into the harness process. A name that is unset in the runtime is skipped.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">model_via</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&quot;fixed&quot;</span></code></p></td>
+<td><p>How the harness is told the model: <code class="docutils literal notranslate"><span class="pre">&quot;option&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;env:NAME&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;fixed&quot;</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">streams</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">true</span></code></p></td>
+<td><p>Whether the harness emits <code class="docutils literal notranslate"><span class="pre">session/update</span></code> during a turn.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">gateway</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{}</span></code></p></td>
+<td><p>Environment variables that point the harness at the model gateway. Values may use <code class="docutils literal notranslate"><span class="pre">{url}</span></code>, <code class="docutils literal notranslate"><span class="pre">{token}</span></code>, <code class="docutils literal notranslate"><span class="pre">{home}</span></code> and <code class="docutils literal notranslate"><span class="pre">{model}</span></code>. Used only for an agent with a credential. Empty means the harness cannot be gated.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">gateway_files</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{}</span></code></p></td>
+<td><p>Files written into the process’s ephemeral home before spawn, path to content. Paths and content may use <code class="docutils literal notranslate"><span class="pre">{home}</span></code>, <code class="docutils literal notranslate"><span class="pre">{token}</span></code>, <code class="docutils literal notranslate"><span class="pre">{url}</span></code> and <code class="docutils literal notranslate"><span class="pre">{model}</span></code>. Mode <code class="docutils literal notranslate"><span class="pre">0600</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A key that starts with <code class="docutils literal notranslate"><span class="pre">_</span></code> (the examples use <code class="docutils literal notranslate"><span class="pre">_note</span></code>) is not a field; the examples use it for notes. See <a class="reference internal" href="gateway.html"><span class="doc">The model gateway</span></a> for credentials and tokens, and “Gateway mode” below for what the runtime does with <code class="docutils literal notranslate"><span class="pre">gateway</span></code> and <code class="docutils literal notranslate"><span class="pre">gateway_files</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">model_via</span></code> values:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">option</span></code>: the runtime sets the model per session with <code class="docutils literal notranslate"><span class="pre">session/set_config_option</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">env:NAME</span></code>: the runtime sets the environment variable <code class="docutils literal notranslate"><span class="pre">NAME</span></code> to the agent’s model when it spawns the process.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">fixed</span></code>: the harness uses whatever it is configured with. The agent’s <code class="docutils literal notranslate"><span class="pre">model</span></code> column does not reach it.</p></li>
+</ul>
+<p>An example file with <code class="docutils literal notranslate"><span class="pre">opencode</span></code>, <code class="docutils literal notranslate"><span class="pre">dsh</span></code>, <code class="docutils literal notranslate"><span class="pre">claude</span></code> and <code class="docutils literal notranslate"><span class="pre">codex</span></code> entries is <code class="docutils literal notranslate"><span class="pre">lab/harnesses.example.json</span></code>. The <code class="docutils literal notranslate"><span class="pre">opencode</span></code> and <code class="docutils literal notranslate"><span class="pre">codex</span></code> entries carry <code class="docutils literal notranslate"><span class="pre">gateway</span></code> and <code class="docutils literal notranslate"><span class="pre">gateway_files</span></code> mappings.</p>
+</section>
+<section id="processes-and-sessions">
+<h2>Processes and sessions<a class="headerlink" href="#processes-and-sessions" title="Link to this heading">¶</a></h2>
+<p>The runtime starts one harness process per (tenant, pool, harness, model, credential). The credential is empty for an agent without one. Many agent sessions share it. An agent’s session is created on its first turn in that process.</p>
+<p>A session that has a prompt in flight is never given a second turn. A second turn for it fails with <code class="docutils literal notranslate"><span class="pre">session</span> <span class="pre">busy:</span> <span class="pre">a</span> <span class="pre">previous</span> <span class="pre">prompt</span> <span class="pre">is</span> <span class="pre">still</span> <span class="pre">in</span> <span class="pre">flight</span></code>.</p>
+<p>The process is spawned lazily, on the first turn that needs it. A process spawn is the slow part of a wake. Measured over six wakes, the median was 60 ms and the maximum 2.4 s; the slow ones waited on a spawn.</p>
+<p>If a cancelled prompt is not acknowledged in time, the runtime kills the harness process. Its sessions are rebuilt from the wire on the next turn. See <a class="reference internal" href="lifecycle.html"><span class="doc">Turn lifecycle</span></a> for the rebuild.</p>
+</section>
+<section id="spawning">
+<h2>Spawning<a class="headerlink" href="#spawning" title="Link to this heading">¶</a></h2>
+<p>The runtime spawns <code class="docutils literal notranslate"><span class="pre">argv</span></code> with the working directory set to the workspace of the agent whose turn caused the spawn. The process is shared, so later agents’ sessions get their own workspace through <code class="docutils literal notranslate"><span class="pre">session/new</span></code>. The environment is cleared. The harness gets only:</p>
+<ol class="arabic simple">
+<li><p>the <code class="docutils literal notranslate"><span class="pre">env</span></code> object from its spec;</p></li>
+<li><p>each variable named in <code class="docutils literal notranslate"><span class="pre">pass</span></code>, if set;</p></li>
+<li><p>the model, if <code class="docutils literal notranslate"><span class="pre">model_via</span></code> is <code class="docutils literal notranslate"><span class="pre">env:NAME</span></code>;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">PATH</span></code> from the runtime, if the spec’s <code class="docutils literal notranslate"><span class="pre">env</span></code> has no <code class="docutils literal notranslate"><span class="pre">PATH</span></code> (<code class="docutils literal notranslate"><span class="pre">/usr/bin:/bin</span></code> if the runtime has none).</p></li>
+</ol>
+<p>In gateway mode (below) item 2 does not apply: the <code class="docutils literal notranslate"><span class="pre">gateway</span></code> variables are set instead of the <code class="docutils literal notranslate"><span class="pre">pass</span></code> variables.</p>
+<p>Standard error goes to null, unless <code class="docutils literal notranslate"><span class="pre">ARUN_HARNESS_STDERR</span></code> is set to a non-empty value. Then the harness’s standard error joins the runtime’s log. Before the program runs, the child does three things:</p>
+<ol class="arabic simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">setsid</span></code>, so the harness leads its own process group. Its pid is its group id.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">PR_SET_PDEATHSIG</span></code> with <code class="docutils literal notranslate"><span class="pre">SIGKILL</span></code>, so the kernel kills the harness if the runtime dies.</p></li>
+<li><p>A <code class="docutils literal notranslate"><span class="pre">getppid</span></code> guard: if the parent is already gone, the child kills itself. This closes the gap between fork and <code class="docutils literal notranslate"><span class="pre">prctl</span></code>.</p></li>
+</ol>
+<p>PDEATHSIG reaches only the direct child. Tool children of the harness, such as a shell in the middle of a build, survive it. The group id and the process start time are recorded on the turn row (<code class="docutils literal notranslate"><span class="pre">harness_pgid</span></code>, <code class="docutils literal notranslate"><span class="pre">harness_start</span></code>). A successor runtime kills the whole group before it ends an orphaned lease.</p>
+<p>Every spawned process is also recorded in <code class="docutils literal notranslate"><span class="pre">rt.proc</span></code> (owner, group id, start time, tenant, pool, harness, model, and the gateway token if any). A successor runtime sweeps the groups of a dead owner from that table and revokes their tokens. This reaches a process that held no lease at the time, such as an idle one. Measured: a harness that is a wrapper around a binary (Codex) lost the wrapper to <code class="docutils literal notranslate"><span class="pre">PDEATHSIG</span></code> when the runtime was killed and kept the binary; the successor killed the group in 11 s.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>A tool that calls <code class="docutils literal notranslate"><span class="pre">setsid</span></code> itself leaves the process group and escapes the group kill. Only a cgroup contains that. It is not built.</p>
+</div>
+</section>
+<section id="gateway-mode">
+<h2>Gateway mode<a class="headerlink" href="#gateway-mode" title="Link to this heading">¶</a></h2>
+<p>An agent with a credential runs its harness in gateway mode, if the runtime runs a gateway (<code class="docutils literal notranslate"><span class="pre">ARUN_GATEWAY</span></code>) and the harness spec has a non-empty <code class="docutils literal notranslate"><span class="pre">gateway</span></code>. The harness then holds no key. It holds a gateway token (prefix <code class="docutils literal notranslate"><span class="pre">g_</span></code>) and the gateway’s address. If the agent has a credential and either condition fails, the process is not spawned and the turn does not start; the dispatcher leaves the message for a runtime that has both and logs that once per agent. See <a class="reference internal" href="gateway.html"><span class="doc">The model gateway</span></a>.</p>
+<p>For such a process the runtime does this, in order:</p>
+<ol class="arabic simple">
+<li><p>Mints a token and creates a fresh home directory for the process. The directory is <code class="docutils literal notranslate"><span class="pre">.homes/&lt;id&gt;</span></code> beside the agents’ workspaces, where <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;</span></code> is 16 characters of the token.</p></li>
+<li><p>Writes each <code class="docutils literal notranslate"><span class="pre">gateway_files</span></code> entry into it, mode <code class="docutils literal notranslate"><span class="pre">0600</span></code>, after substituting <code class="docutils literal notranslate"><span class="pre">{home}</span></code>, <code class="docutils literal notranslate"><span class="pre">{token}</span></code>, <code class="docutils literal notranslate"><span class="pre">{url}</span></code> and <code class="docutils literal notranslate"><span class="pre">{model}</span></code>.</p></li>
+<li><p>Sets each <code class="docutils literal notranslate"><span class="pre">gateway</span></code> variable, with the same substitutions. <code class="docutils literal notranslate"><span class="pre">{home}</span></code> is also substituted in the spec’s own <code class="docutils literal notranslate"><span class="pre">env</span></code> values.</p></li>
+<li><p>Passes no <code class="docutils literal notranslate"><span class="pre">pass</span></code> variables. The key never enters the process.</p></li>
+<li><p>Records the token in <code class="docutils literal notranslate"><span class="pre">rt.gateway_token</span></code> (with its owner and group id) and the process in <code class="docutils literal notranslate"><span class="pre">rt.proc</span></code>.</p></li>
+</ol>
+<p>When the process is dropped, the runtime kills it, removes the home, revokes the token and deletes its <code class="docutils literal notranslate"><span class="pre">rt.proc</span></code> row. A cancel that is not acknowledged drops the process the same way, and so does a turn that fails with <code class="docutils literal notranslate"><span class="pre">harness</span> <span class="pre">exited</span></code> or <code class="docutils literal notranslate"><span class="pre">stdin</span> <span class="pre">closed</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">{home}</span></code> is substituted only in gateway mode. Without a credential, a spec that contains <code class="docutils literal notranslate"><span class="pre">{home}</span></code> gets the literal text.</p>
+<p>The reason for the fresh home: a harness keeps state of its own. In measurement, opencode kept a real key in its auth store, and Codex read a key from <code class="docutils literal notranslate"><span class="pre">auth.json</span></code> left by an earlier run and preferred it to the environment. A new home per process leaves nothing for a previous run to leave behind.</p>
+<p>The gateway meters every call. Its figure and the harness’s own report can differ widely: in one measured run the harness reported 106 input tokens and the gateway metered 17,801. See <a class="reference internal" href="gateway.html"><span class="doc">The model gateway</span></a> for how metering feeds the caps.</p>
+</section>
+<section id="the-acp-conversation">
+<h2>The ACP conversation<a class="headerlink" href="#the-acp-conversation" title="Link to this heading">¶</a></h2>
+<section id="initialize">
+<h3>initialize<a class="headerlink" href="#initialize" title="Link to this heading">¶</a></h3>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">"protocolVersion"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+<span class="w"> </span><span class="nt">"clientInfo"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"arun"</span><span class="p">,</span><span class="w"> </span><span class="nt">"version"</span><span class="p">:</span><span class="w"> </span><span class="s2">"&lt;crate version&gt;"</span><span class="p">},</span>
+<span class="w"> </span><span class="nt">"clientCapabilities"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"fs"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"readTextFile"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"writeTextFile"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">}}}</span>
+</pre></div>
+</div>
+<p>The client offers no file-system methods. The harness uses its own file tools. The runtime keeps the harness’s <code class="docutils literal notranslate"><span class="pre">agentCapabilities</span></code> and logs <code class="docutils literal notranslate"><span class="pre">loadSession</span></code> and <code class="docutils literal notranslate"><span class="pre">mcpCapabilities</span></code> when a process comes up.</p>
+</section>
+<section id="session-new">
+<span id="sessionnew"></span><h3>session/new<a class="headerlink" href="#session-new" title="Link to this heading">¶</a></h3>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Param</p></th>
+<th class="head"><p>Value</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">cwd</span></code></p></td>
+<td><p>The agent’s workspace: <code class="docutils literal notranslate"><span class="pre">&lt;ARUN_WORKSPACES&gt;/&lt;agent&gt;</span></code>, created if missing. Default <code class="docutils literal notranslate"><span class="pre">&lt;ARUN_HOME&gt;/workspaces/&lt;agent&gt;</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">mcpServers</span></code></p></td>
+<td><p>The hub first, then the agent’s own servers.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The first entry is always the hub:</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"http"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"wire"</span><span class="p">,</span><span class="w"> </span><span class="nt">"url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"http://&lt;ARUN_HUB&gt;/mcp"</span><span class="p">,</span>
+<span class="w"> </span><span class="nt">"headers"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Authorization"</span><span class="p">,</span><span class="w"> </span><span class="nt">"value"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Bearer &lt;agent token&gt;"</span><span class="p">}]}</span>
+</pre></div>
+</div>
+<p>The token is minted for this session and stored on <code class="docutils literal notranslate"><span class="pre">rt.agent.token</span></code>. The name <code class="docutils literal notranslate"><span class="pre">wire</span></code> is reserved.</p>
+<p>Next come the entries of <code class="docutils literal notranslate"><span class="pre">rt.agent.servers</span></code>, which has the form <code class="docutils literal notranslate"><span class="pre">[{name,</span> <span class="pre">url,</span> <span class="pre">headers:</span> <span class="pre">{k:</span> <span class="pre">v}}]</span></code>. The runtime converts each to <code class="docutils literal notranslate"><span class="pre">{&quot;type&quot;:</span> <span class="pre">&quot;http&quot;,</span> <span class="pre">&quot;name&quot;,</span> <span class="pre">&quot;url&quot;,</span> <span class="pre">&quot;headers&quot;:</span> <span class="pre">[{&quot;name&quot;,</span> <span class="pre">&quot;value&quot;}]}</span></code>. An entry without a <code class="docutils literal notranslate"><span class="pre">name</span></code> or <code class="docutils literal notranslate"><span class="pre">url</span></code>, or named <code class="docutils literal notranslate"><span class="pre">wire</span></code>, is dropped. A header whose value is not a string is dropped. The harness calls these servers directly; the runtime is not in that path. See <a class="reference internal" href="client-guide.html"><span class="doc">Client guide</span></a>.</p>
+<div class="admonition important">
+<p class="admonition-title">Important</p>
+<p>Client servers must be HTTP. No harness measured (opencode, DeepSeek Harness, claude-agent-acp) advertises stdio MCP over ACP; they offer http and sse only. The runtime always sends <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">&quot;http&quot;</span></code>. A stdio server is not built.</p>
+</div>
+</section>
+<section id="session-set-config-option">
+<span id="sessionset_config_option"></span><h3>session/set_config_option<a class="headerlink" href="#session-set-config-option" title="Link to this heading">¶</a></h3>
+<p>Used only when <code class="docutils literal notranslate"><span class="pre">model_via</span></code> is <code class="docutils literal notranslate"><span class="pre">option</span></code>. The runtime looks for a config option with <code class="docutils literal notranslate"><span class="pre">id</span></code> <code class="docutils literal notranslate"><span class="pre">model</span></code> in the <code class="docutils literal notranslate"><span class="pre">configOptions</span></code> that <code class="docutils literal notranslate"><span class="pre">session/new</span></code> returned. If there is none, it does nothing. Otherwise it sends:</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">"sessionId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"&lt;id&gt;"</span><span class="p">,</span><span class="w"> </span><span class="nt">"configId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"model"</span><span class="p">,</span><span class="w"> </span><span class="nt">"value"</span><span class="p">:</span><span class="w"> </span><span class="s2">"&lt;matched value&gt;"</span><span class="p">}</span>
+</pre></div>
+</div>
+<p>The runtime finds the value by walking the option’s <code class="docutils literal notranslate"><span class="pre">options</span></code>, flattening groups. Entries are tried in this order, and the first rule that matches wins:</p>
+<ol class="arabic simple">
+<li><p>an entry whose <code class="docutils literal notranslate"><span class="pre">value</span></code> equals the agent’s model;</p></li>
+<li><p>an entry whose <code class="docutils literal notranslate"><span class="pre">name</span></code> equals the agent’s model;</p></li>
+<li><p>an entry whose <code class="docutils literal notranslate"><span class="pre">value</span></code> contains the model in double quotes, for example <code class="docutils literal notranslate"><span class="pre">&quot;gpt-5.4-nano&quot;</span></code>.</p></li>
+</ol>
+<p>The third rule handles encoded values. DeepSeek Harness uses <code class="docutils literal notranslate"><span class="pre">[&quot;provider&quot;,&quot;model&quot;]</span></code> as a string, so the agent’s model <code class="docutils literal notranslate"><span class="pre">gpt-5.4-nano</span></code> matches the value <code class="docutils literal notranslate"><span class="pre">[&quot;openai&quot;,&quot;gpt-5.4-nano&quot;]</span></code>. Matching is exact: <code class="docutils literal notranslate"><span class="pre">gpt-5.4-nan</span></code> matches nothing. With no match the session fails with <code class="docutils literal notranslate"><span class="pre">harness</span> <span class="pre">offers</span> <span class="pre">no</span> <span class="pre">model</span> <span class="pre">option</span> <span class="pre">matching</span> <span class="pre">'&lt;model&gt;'</span></code>.</p>
+</section>
+<section id="session-prompt">
+<span id="sessionprompt"></span><h3>session/prompt<a class="headerlink" href="#session-prompt" title="Link to this heading">¶</a></h3>
+<p>One call per turn. The prompt is a single text block:</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">"sessionId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"&lt;id&gt;"</span><span class="p">,</span><span class="w"> </span><span class="nt">"prompt"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"text"</span><span class="p">,</span><span class="w"> </span><span class="nt">"text"</span><span class="p">:</span><span class="w"> </span><span class="s2">"&lt;prompt&gt;"</span><span class="p">}]}</span>
+</pre></div>
+</div>
+<p>A fresh session gets a prompt rebuilt from the database. On a first turn that is the charter, then memory, then recent wire history, then the unread messages. The call returns a <code class="docutils literal notranslate"><span class="pre">stopReason</span></code> and, if the harness sends it, a <code class="docutils literal notranslate"><span class="pre">usage</span></code> object with <code class="docutils literal notranslate"><span class="pre">inputTokens</span></code>, <code class="docutils literal notranslate"><span class="pre">outputTokens</span></code> and <code class="docutils literal notranslate"><span class="pre">cachedReadTokens</span></code>.</p>
+</section>
+<section id="session-update">
+<span id="sessionupdate"></span><h3>session/update<a class="headerlink" href="#session-update" title="Link to this heading">¶</a></h3>
+<p>One reader task owns the harness’s stdout. It routes each <code class="docutils literal notranslate"><span class="pre">session/update</span></code> to the session it names. Updates for a session with no prompt in flight are dropped.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p><code class="docutils literal notranslate"><span class="pre">sessionUpdate</span></code></p></th>
+<th class="head"><p>What the runtime does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">agent_message_chunk</span></code></p></td>
+<td><p>Text accumulates into one <code class="docutils literal notranslate"><span class="pre">response</span></code> row in <code class="docutils literal notranslate"><span class="pre">rt.step</span></code>, rewritten at most every 250 ms and closed when a tool call starts or the turn ends.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tool_call</span></code></p></td>
+<td><p>Opens a <code class="docutils literal notranslate"><span class="pre">tool</span></code> row holding the raw update.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tool_call_update</span></code></p></td>
+<td><p>Merged into that tool row, matched by <code class="docutils literal notranslate"><span class="pre">toolCallId</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">usage_update</span></code></p></td>
+<td><p>Recorded as the turn’s usage and as the spent-token count for the per-turn cap.</p></td>
+</tr>
+<tr class="row-even"><td><p>anything else</p></td>
+<td><p>Ignored, but counted as progress.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Every update, whatever its kind, counts as progress, and progress extends the lease at the next beat. See <a class="reference internal" href="record.html"><span class="doc">The record</span></a> for the step rows and <a class="reference internal" href="lifecycle.html"><span class="doc">Turn lifecycle</span></a> for leases.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>opencode and DeepSeek Harness both deliver <code class="docutils literal notranslate"><span class="pre">usage_update</span></code> once, as the turn ends, not per step. The check on streamed usage for the per-turn token cap (<code class="docutils literal notranslate"><span class="pre">turn_token_cap</span></code> on <code class="docutils literal notranslate"><span class="pre">rt.agent</span></code>) therefore never fired in measurement for them. For an agent with a credential, the gateway also enforces the cap and the heartbeat fences on <code class="docutils literal notranslate"><span class="pre">rt.turn.spent</span></code>; see <a class="reference internal" href="gateway.html"><span class="doc">The model gateway</span></a>. Without a credential, only the turn ceiling stops a looping agent.</p>
+</div>
+</section>
+<section id="session-request-permission">
+<span id="sessionrequest_permission"></span><h3>session/request_permission<a class="headerlink" href="#session-request-permission" title="Link to this heading">¶</a></h3>
+<p>The reader answers in place, from a fixed policy. It picks the option whose <code class="docutils literal notranslate"><span class="pre">kind</span></code> is <code class="docutils literal notranslate"><span class="pre">allow_once</span></code>; failing that, <code class="docutils literal notranslate"><span class="pre">allow_always</span></code>. It replies with the result <code class="docutils literal notranslate"><span class="pre">{&quot;outcome&quot;:</span> <span class="pre">{&quot;outcome&quot;:</span> <span class="pre">&quot;selected&quot;,</span> <span class="pre">&quot;optionId&quot;:</span> <span class="pre">...}}</span></code>. With neither option it replies with the result <code class="docutils literal notranslate"><span class="pre">{&quot;outcome&quot;:</span> <span class="pre">{&quot;outcome&quot;:</span> <span class="pre">&quot;cancelled&quot;}}</span></code>. There is no per-agent policy. Nothing confines the harness to the agent’s workspace; the runtime allows.</p>
+<p>A JSON-RPC id from the harness may be a number or a string. The runtime echoes it back as given. Codex sends string ids on its permission requests. Before 1.1 the router read a message with a string id as a notification, so Codex’s tool calls hung for 60 s. The runtime’s own requests use numeric ids.</p>
+<p>Any other request from the harness gets a JSON-RPC error, code <code class="docutils literal notranslate"><span class="pre">-32601</span></code>, message set to the method name. The runtime also logs it: the method and the first 200 characters of the params. A notification from the harness other than <code class="docutils literal notranslate"><span class="pre">session/update</span></code> is logged by method name and otherwise ignored. Neither is an error for the turn. Both log lines go to the runtime’s standard error.</p>
+</section>
+<section id="session-cancel">
+<span id="sessioncancel"></span><h3>session/cancel<a class="headerlink" href="#session-cancel" title="Link to this heading">¶</a></h3>
+<p>A notification. The runtime sends it when a turn is fenced and when a turn times out.</p>
+<ul class="simple">
+<li><p>Fenced: the lease ran out, the turn row ended elsewhere, or the token cap fired. The turn row stays live until the harness answers the prompt or is killed after the grace, so no second turn overlaps it.</p></li>
+<li><p>Timeout: the prompt did not end within <code class="docutils literal notranslate"><span class="pre">ARUN_MAX_TURN_S</span> <span class="pre">+</span> <span class="pre">ARUN_LEASE_S</span></code>.</p></li>
+</ul>
+<p>After the cancel the runtime waits <code class="docutils literal notranslate"><span class="pre">ARUN_CANCEL_GRACE_S</span></code> (default 20) for the prompt to return, which is ACP’s <code class="docutils literal notranslate"><span class="pre">stopReason:</span> <span class="pre">cancelled</span></code>. If it does not, the runtime kills the harness process group with <code class="docutils literal notranslate"><span class="pre">SIGKILL</span></code>. Every other session on that process loses its harness session and is rebuilt on its next turn. The turn’s error text records <code class="docutils literal notranslate"><span class="pre">cancel</span> <span class="pre">acknowledged</span></code> or <code class="docutils literal notranslate"><span class="pre">cancel</span> <span class="pre">not</span> <span class="pre">acknowledged:</span> <span class="pre">harness</span> <span class="pre">killed</span></code>.</p>
+<p>A fenced turn writes nothing after its fence: step writes check that the turn row is still live.</p>
+</section>
+</section>
+<section id="lease-and-progress">
+<h2>Lease and progress<a class="headerlink" href="#lease-and-progress" title="Link to this heading">¶</a></h2>
+<p>The turn row is the lease. The dispatcher beats every <code class="docutils literal notranslate"><span class="pre">ARUN_LEASE_S</span> <span class="pre">/</span> <span class="pre">3</span></code> seconds. A beat extends the lease by <code class="docutils literal notranslate"><span class="pre">ARUN_LEASE_S</span></code>, never past <code class="docutils literal notranslate"><span class="pre">ARUN_MAX_TURN_S</span></code> after the turn started. It extends only if the harness produced a <code class="docutils literal notranslate"><span class="pre">session/update</span></code> since the last beat. A call to the hub’s <code class="docutils literal notranslate"><span class="pre">send</span></code> tool also extends the lease.</p>
+<p>A harness with <code class="docutils literal notranslate"><span class="pre">streams:</span> <span class="pre">false</span></code> gets no progress check: every beat extends the lease. Its lease follows the ceiling only. A silent hang on such a harness is detected only at <code class="docutils literal notranslate"><span class="pre">ARUN_MAX_TURN_S</span></code>.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Variable</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>Role here</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_LEASE_S</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">60</span></code></p></td>
+<td><p>Lease length, extended on progress.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_MAX_TURN_S</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">900</span></code></p></td>
+<td><p>Hard ceiling from turn start.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_CANCEL_GRACE_S</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">20</span></code></p></td>
+<td><p>Wait for a cancelled prompt before the kill.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_ORPHAN_S</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">15</span></code></p></td>
+<td><p>A lease whose owning runtime has not written its own heartbeat for this long is an orphan.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_HARNESSES</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&lt;ARUN_HOME&gt;/harnesses.json</span></code></p></td>
+<td><p>The spec file.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_WORKSPACES</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&lt;ARUN_HOME&gt;/workspaces</span></code></p></td>
+<td><p>Parent of the agents’ workspaces.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_HUB</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">127.0.0.1:8470</span></code></p></td>
+<td><p>Hub address; harnesses get <code class="docutils literal notranslate"><span class="pre">http://&lt;ARUN_HUB&gt;/mcp</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_HUB_URL</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">http://&lt;ARUN_HUB&gt;/mcp</span></code></p></td>
+<td><p>The URL harnesses are given for the hub, when it differs from the bind address.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_HARNESS_STDERR</span></code></p></td>
+<td><p>unset</p></td>
+<td><p>Non-empty: harness standard error joins the runtime’s log.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_GATEWAY</span></code></p></td>
+<td><p>unset</p></td>
+<td><p>Gateway address; set to run the gateway inside <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">run</span></code>.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="the-harnesses">
+<h2>The harnesses<a class="headerlink" href="#the-harnesses" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Harness</p></th>
+<th class="head"><p>Command</p></th>
+<th class="head"><p>MCP</p></th>
+<th class="head"><p>Streams</p></th>
+<th class="head"><p>Model</p></th>
+<th class="head"><p>Status</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>opencode</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">opencode</span> <span class="pre">acp</span></code></p></td>
+<td><p>http, sse</p></td>
+<td><p>yes</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">fixed</span></code>; gated by its own catalog</p></td>
+<td><p>Driven end to end, with and without the gateway.</p></td>
+</tr>
+<tr class="row-odd"><td><p>DeepSeek Harness</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">dsh</span> <span class="pre">--profile</span> <span class="pre">acp</span> <span class="pre">--patch</span> <span class="pre">&lt;file&gt;</span></code></p></td>
+<td><p>http, sse</p></td>
+<td><p>no</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">model_via:</span> <span class="pre">option</span></code></p></td>
+<td><p>Driven end to end.</p></td>
+</tr>
+<tr class="row-even"><td><p>Claude Code</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">claude-agent-acp</span></code></p></td>
+<td><p>http, sse</p></td>
+<td><p>not recorded</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">fixed</span></code></p></td>
+<td><p>Driven end to end. No gateway mapping in the example.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Codex</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">codex-acp</span></code></p></td>
+<td><p>not recorded</p></td>
+<td><p>not recorded</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">fixed</span></code></p></td>
+<td><p>Driven end to end, through the gateway.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>All four have been driven through <code class="docutils literal notranslate"><span class="pre">arun</span></code>: a wire message wakes the agent, the agent replies through the hub’s <code class="docutils literal notranslate"><span class="pre">send</span></code>.</p>
+<section id="opencode">
+<h3>opencode<a class="headerlink" href="#opencode" title="Link to this heading">¶</a></h3>
+<p>Run it as <code class="docutils literal notranslate"><span class="pre">opencode</span> <span class="pre">acp</span></code>. It streams chunks and tool calls, so the progress lease works. opencode gates models on its own catalog. In measurement, a model missing from the catalog did not run, and a model declared in opencode’s config was ignored; it ran after the model was added to opencode’s cached catalog. Set <code class="docutils literal notranslate"><span class="pre">model_via</span></code> to <code class="docutils literal notranslate"><span class="pre">fixed</span></code>. The agent’s <code class="docutils literal notranslate"><span class="pre">model</span></code> column still names the process (it is part of the process key), but without the gateway it does not choose the model.</p>
+<p>Two faults were measured. First, opencode falls back to its own built-in free provider when the model is unavailable. In one day’s logs, 303 of 684 stream events were served by that provider, so some earlier runs labelled with the OpenAI model were not. Second, its native <code class="docutils literal notranslate"><span class="pre">openai</span></code> provider sends reasoning options that some models reject once a custom base URL is set.</p>
+<p>Gateway mode avoids both. The example’s <code class="docutils literal notranslate"><span class="pre">gateway_files</span></code> writes <code class="docutils literal notranslate"><span class="pre">.config/opencode/opencode.json</span></code> into the ephemeral home. It defines a custom OpenAI-compatible provider named <code class="docutils literal notranslate"><span class="pre">arun</span></code> (package <code class="docutils literal notranslate"><span class="pre">&#64;ai-sdk/openai-compatible</span></code>) with <code class="docutils literal notranslate"><span class="pre">baseURL</span></code> <code class="docutils literal notranslate"><span class="pre">{url}/v1</span></code> and the token as its key. It pins <code class="docutils literal notranslate"><span class="pre">model</span></code> and <code class="docutils literal notranslate"><span class="pre">small_model</span></code> to <code class="docutils literal notranslate"><span class="pre">arun/{model}</span></code>, sets <code class="docutils literal notranslate"><span class="pre">reasoningEffort</span></code> to <code class="docutils literal notranslate"><span class="pre">none</span></code>, and lists <code class="docutils literal notranslate"><span class="pre">opencode</span></code> and <code class="docutils literal notranslate"><span class="pre">openai</span></code> in <code class="docutils literal notranslate"><span class="pre">disabled_providers</span></code>. The example’s <code class="docutils literal notranslate"><span class="pre">gateway</span></code> sets <code class="docutils literal notranslate"><span class="pre">OPENAI_API_KEY</span></code> to <code class="docutils literal notranslate"><span class="pre">{token}</span></code>, and its <code class="docutils literal notranslate"><span class="pre">env</span></code> sets <code class="docutils literal notranslate"><span class="pre">HOME</span></code> and the three XDG directories under <code class="docutils literal notranslate"><span class="pre">{home}</span></code>. The compatible provider sends <code class="docutils literal notranslate"><span class="pre">max_tokens</span></code> on chat completions, which current OpenAI models reject. The gateway rewrites it to <code class="docutils literal notranslate"><span class="pre">max_completion_tokens</span></code>. Measured through the gateway: a one-message task made 3 calls, all attributed to the turn.</p>
+<p>Measured: a one-process-per-turn run peaked at 474 MB RSS (process tree). As a long-lived server, resident cost was about 6.5 MB per session.</p>
+</section>
+<section id="deepseek-harness">
+<h3>DeepSeek Harness<a class="headerlink" href="#deepseek-harness" title="Link to this heading">¶</a></h3>
+<p>Run it as <code class="docutils literal notranslate"><span class="pre">dsh</span> <span class="pre">--profile</span> <span class="pre">acp</span> <span class="pre">--patch</span> <span class="pre">&lt;file&gt;</span></code>. It takes the model per session through the config option, with the <code class="docutils literal notranslate"><span class="pre">[&quot;provider&quot;,&quot;model&quot;]</span></code> value encoding, so use <code class="docutils literal notranslate"><span class="pre">model_via:</span> <span class="pre">option</span></code>. It emits no <code class="docutils literal notranslate"><span class="pre">session/update</span></code> until the turn ends, so set <code class="docutils literal notranslate"><span class="pre">streams:</span> <span class="pre">false</span></code>. Without that, a progress lease would starve and fence every turn. Its lease follows the ceiling only. It advertises http and sse MCP only.</p>
+<p>Measured: a one-process-per-turn run peaked at 292 MB RSS; as a server, resident cost was about 0.4 MB per session.</p>
+</section>
+<section id="claude-code">
+<h3>Claude Code<a class="headerlink" href="#claude-code" title="Link to this heading">¶</a></h3>
+<p>Use the ACP adapter <code class="docutils literal notranslate"><span class="pre">claude-agent-acp</span></code>. A subscription login is a <code class="docutils literal notranslate"><span class="pre">HOME</span></code> directory, not a key. Set <code class="docutils literal notranslate"><span class="pre">HOME</span></code> in <code class="docutils literal notranslate"><span class="pre">env</span></code> to the directory that holds the login; the harness process runs as that <code class="docutils literal notranslate"><span class="pre">HOME</span></code>, and <code class="docutils literal notranslate"><span class="pre">pass</span></code> stays empty. Claude Code has no multi-session server mode: it runs one CLI process per session, about 340 MB each when measured. The adapter advertises a per-session <code class="docutils literal notranslate"><span class="pre">systemPrompt.override</span></code>. The runtime does not use it; the charter goes in the prompt.</p>
+<p>Status: driven through <code class="docutils literal notranslate"><span class="pre">arun</span></code> end to end. A message woke the agent and its reply reached the wire through the hub’s <code class="docutils literal notranslate"><span class="pre">send</span></code>. Claude Code does not list the hub’s tools up front. In the measured run its steps show it reaching <code class="docutils literal notranslate"><span class="pre">mcp__wire__send</span></code> through its own ToolSearch tool first. The example has no <code class="docutils literal notranslate"><span class="pre">gateway</span></code> mapping, so an agent with a credential cannot use this harness.</p>
+</section>
+<section id="codex">
+<h3>Codex<a class="headerlink" href="#codex" title="Link to this heading">¶</a></h3>
+<p>Use the upstream adapter <code class="docutils literal notranslate"><span class="pre">codex-acp</span></code>. Status: driven through <code class="docutils literal notranslate"><span class="pre">arun</span></code>, through the gateway. Its MCP transports and whether it streams are not recorded. The example sets <code class="docutils literal notranslate"><span class="pre">model_via</span></code> to <code class="docutils literal notranslate"><span class="pre">fixed</span></code>. In gateway mode the model comes from the <code class="docutils literal notranslate"><span class="pre">config.toml</span></code> the runtime writes (<code class="docutils literal notranslate"><span class="pre">{model}</span></code>).</p>
+<p>Four facts from measurement:</p>
+<ul class="simple">
+<li><p>Codex reads its key for the built-in provider only from <code class="docutils literal notranslate"><span class="pre">CODEX_HOME/auth.json</span></code>. It never reads it from the environment, and it ignores <code class="docutils literal notranslate"><span class="pre">OPENAI_BASE_URL</span></code>. A stale <code class="docutils literal notranslate"><span class="pre">auth.json</span></code> was used in preference to the environment.</p></li>
+<li><p>In gateway mode the example writes <code class="docutils literal notranslate"><span class="pre">{home}/.codex/config.toml</span></code> with a custom <code class="docutils literal notranslate"><span class="pre">model_provider</span></code> named <code class="docutils literal notranslate"><span class="pre">arun</span></code>: <code class="docutils literal notranslate"><span class="pre">base_url</span></code> is <code class="docutils literal notranslate"><span class="pre">{url}/v1</span></code>, <code class="docutils literal notranslate"><span class="pre">env_key</span></code> is <code class="docutils literal notranslate"><span class="pre">OPENAI_API_KEY</span></code> (set to the token by <code class="docutils literal notranslate"><span class="pre">gateway</span></code>), <code class="docutils literal notranslate"><span class="pre">wire_api</span></code> is <code class="docutils literal notranslate"><span class="pre">responses</span></code>. It also sets <code class="docutils literal notranslate"><span class="pre">model</span></code>, <code class="docutils literal notranslate"><span class="pre">approval_policy</span> <span class="pre">=</span> <span class="pre">&quot;never&quot;</span></code> and <code class="docutils literal notranslate"><span class="pre">sandbox_mode</span> <span class="pre">=</span> <span class="pre">&quot;workspace-write&quot;</span></code>.</p></li>
+<li><p>Codex sends its permission requests with string JSON-RPC ids. The runtime answers them; see <code class="docutils literal notranslate"><span class="pre">session/request_permission</span></code> above.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">gpt-5.4-nano</span></code> rejects Codex’s <code class="docutils literal notranslate"><span class="pre">tool_search</span></code> tool with a 400. Use <code class="docutils literal notranslate"><span class="pre">gpt-5.4-mini</span></code> or above. Measured through the gateway with <code class="docutils literal notranslate"><span class="pre">gpt-5.4-mini</span></code>: 2 calls, both attributed.</p></li>
+</ul>
+<p><code class="docutils literal notranslate"><span class="pre">codex-acp</span></code> is a wrapper around a binary. The wrapper dies with the runtime; the binary can survive. The <code class="docutils literal notranslate"><span class="pre">rt.proc</span></code> sweep covers it.</p>
+</section>
+</section>
+<section id="costs">
+<h2>Costs<a class="headerlink" href="#costs" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p><strong>Process spawn.</strong> The first turn on a new (tenant, pool, harness, model, credential) pays it. Measured maximum wake latency was 2.4 s, caused by a spawn.</p></li>
+<li><p><strong>Prompt cache.</strong> The working directory is part of the cached prompt. Each agent has one stable workspace path, never a temporary directory. With a fixed directory, a Claude Code wake re-cached 0 prompt tokens after the first; with a fresh directory per wake it re-cached 13,440.</p></li>
+<li><p><strong>Harness system prompt.</strong> Claude Code’s own system prompt measured about 24k tokens per wake, before the charter. It is cheap only as a cache hit.</p></li>
+<li><p><strong>Rebuilds.</strong> After a kill or a harness move, sessions start fresh from the wire. A fact an agent saw only in a tool result is not in the wire and is lost.</p></li>
+</ul>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="lifecycle.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">Turn lifecycle</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="gateway.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">The model gateway</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, agents-runtime contributors
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">Harnesses and ACP</a><ul>
+<li><a class="reference internal" href="#harnesses-json">harnesses.json</a></li>
+<li><a class="reference internal" href="#processes-and-sessions">Processes and sessions</a></li>
+<li><a class="reference internal" href="#spawning">Spawning</a></li>
+<li><a class="reference internal" href="#gateway-mode">Gateway mode</a></li>
+<li><a class="reference internal" href="#the-acp-conversation">The ACP conversation</a><ul>
+<li><a class="reference internal" href="#initialize">initialize</a></li>
+<li><a class="reference internal" href="#session-new">session/new</a></li>
+<li><a class="reference internal" href="#session-set-config-option">session/set_config_option</a></li>
+<li><a class="reference internal" href="#session-prompt">session/prompt</a></li>
+<li><a class="reference internal" href="#session-update">session/update</a></li>
+<li><a class="reference internal" href="#session-request-permission">session/request_permission</a></li>
+<li><a class="reference internal" href="#session-cancel">session/cancel</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#lease-and-progress">Lease and progress</a></li>
+<li><a class="reference internal" href="#the-harnesses">The harnesses</a><ul>
+<li><a class="reference internal" href="#opencode">opencode</a></li>
+<li><a class="reference internal" href="#deepseek-harness">DeepSeek Harness</a></li>
+<li><a class="reference internal" href="#claude-code">Claude Code</a></li>
+<li><a class="reference internal" href="#codex">Codex</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#costs">Costs</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="_static/documentation_options.js?v=56dcb7b8"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/scripts/furo.js?v=46bd48cc"></script>
+    </body>
+</html>

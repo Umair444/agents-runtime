@@ -1,0 +1,1062 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="./">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="next" title="The model gateway" href="gateway.html"><link rel="prev" title="Agents" href="agents.html">
+
+    <!-- Generated with Sphinx 9.1.1 and Furo 2025.12.19 -->
+        <title>Operations - agents-runtime</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="index.html"><div class="brand">agents-runtime</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  
+  <span class="sidebar-brand-text">agents-runtime</span>
+  
+</a><form class="sidebar-search-container" method="get" action="search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Understand</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="overview.html">Overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="design.html">Design and decisions</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Use it as a client</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="contract.html">The client contract</a></li>
+<li class="toctree-l1"><a class="reference internal" href="client-guide.html">Client guide</a></li>
+<li class="toctree-l1"><a class="reference internal" href="wire.html">The wire</a></li>
+<li class="toctree-l1"><a class="reference internal" href="agents.html">Agents</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Run it</span></p>
+<ul class="current">
+<li class="toctree-l1 current current-page"><a class="current reference internal" href="#">Operations</a></li>
+<li class="toctree-l1"><a class="reference internal" href="gateway.html">The model gateway</a></li>
+<li class="toctree-l1"><a class="reference internal" href="harnesses.html">Harnesses and ACP</a></li>
+<li class="toctree-l1"><a class="reference internal" href="lifecycle.html">Turn lifecycle</a></li>
+<li class="toctree-l1"><a class="reference internal" href="record.html">The record</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Project</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="measurements.html">Measurements</a></li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="https://github.com/Umair444/agents-runtime/blob/main/docs/source/operations.md?plain=true" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div><div class="edit-this-page">
+  <a class="muted-link" href="https://github.com/Umair444/agents-runtime/edit/main/docs/source/operations.md" rel="edit" title="Edit this page">
+    <svg><use href="#svg-pencil"></use></svg>
+    <span class="visually-hidden">Edit this page</span>
+  </a>
+</div><div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="operations">
+<h1>Operations<a class="headerlink" href="#operations" title="Link to this heading">¶</a></h1>
+<p>This page is for the person who runs <code class="docutils literal notranslate"><span class="pre">arun</span></code>: build it, configure it, start it, watch it, repair it, test it. Clients are covered in <a class="reference internal" href="client-guide.html"><span class="doc">Client guide</span></a>. The turn lifecycle (leases, orphans, quarantine) is covered in <a class="reference internal" href="lifecycle.html"><span class="doc">Turn lifecycle</span></a>. The harness table is in <a class="reference internal" href="harnesses.html"><span class="doc">Harnesses and ACP</span></a>. The model gateway, which holds provider keys and meters every model call, is described in <a class="reference internal" href="gateway.html"><span class="doc">The model gateway</span></a>; this page covers how to run it.</p>
+<section id="build">
+<h2>Build<a class="headerlink" href="#build" title="Link to this heading">¶</a></h2>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span>cargo<span class="w"> </span>build<span class="w"> </span>--release
+</pre></div>
+</div>
+<p>The binary is <code class="docutils literal notranslate"><span class="pre">target/release/arun</span></code>. The release profile sets <code class="docutils literal notranslate"><span class="pre">opt-level</span> <span class="pre">=</span> <span class="pre">3</span></code>, fat LTO, one codegen unit, <code class="docutils literal notranslate"><span class="pre">panic</span> <span class="pre">=</span> <span class="pre">&quot;abort&quot;</span></code> and <code class="docutils literal notranslate"><span class="pre">strip</span> <span class="pre">=</span> <span class="pre">true</span></code>. The minimum Rust version is 1.88. The runtime is Linux-only in practice: it uses <code class="docutils literal notranslate"><span class="pre">setsid</span></code>, <code class="docutils literal notranslate"><span class="pre">PR_SET_PDEATHSIG</span></code> and <code class="docutils literal notranslate"><span class="pre">/proc/&lt;pid&gt;/stat</span></code>.</p>
+</section>
+<section id="commands">
+<h2>Commands<a class="headerlink" href="#commands" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>command</p></th>
+<th class="head"><p>does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">migrate</span></code></p></td>
+<td><p>Applies <code class="docutils literal notranslate"><span class="pre">sql/rt.sql</span></code> (embedded in the binary). Idempotent. Prints <code class="docutils literal notranslate"><span class="pre">arun:</span> <span class="pre">rt</span> <span class="pre">schema</span> <span class="pre">applied</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">run</span></code></p></td>
+<td><p>The dispatcher and the hub in one process, and the gateway too when <code class="docutils literal notranslate"><span class="pre">ARUN_GATEWAY</span></code> is set. Reads <code class="docutils literal notranslate"><span class="pre">harnesses.json</span></code> first and exits if it is missing or invalid.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">hub</span></code></p></td>
+<td><p>The hub alone. No dispatcher, no harnesses, no <code class="docutils literal notranslate"><span class="pre">harnesses.json</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">gateway</span></code></p></td>
+<td><p>The model gateway alone. Listens on <code class="docutils literal notranslate"><span class="pre">ARUN_GATEWAY</span></code>, or on <code class="docutils literal notranslate"><span class="pre">127.0.0.1:8480</span></code> if that is unset. Prints <code class="docutils literal notranslate"><span class="pre">gateway:</span> <span class="pre">listening</span> <span class="pre">on</span> <span class="pre">&lt;addr&gt;</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">client</span> <span class="pre">&lt;tenant&gt;</span> <span class="pre">&lt;name&gt;</span></code></p></td>
+<td><p>Mints a client token for a tenant and prints it on stdout.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">credential</span> <span class="pre">&lt;tenant&gt;</span> <span class="pre">&lt;name&gt;</span> <span class="pre">&lt;base_url&gt;</span> <span class="pre">[daily_token_cap|-]</span> <span class="pre">[shared]</span></code></p></td>
+<td><p>Stores a provider key as an operator credential. The secret is read from stdin and never printed.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Every command needs <code class="docutils literal notranslate"><span class="pre">ARUN_DSN</span></code>. Without it the process prints <code class="docutils literal notranslate"><span class="pre">arun:</span> <span class="pre">ARUN_DSN</span> <span class="pre">is</span> <span class="pre">required</span></code> and exits 2. Any other command word prints the usage line and exits 1.</p>
+<p>The schema policy is additive only: no column is renamed or removed, and a new column is nullable or defaulted. <code class="docutils literal notranslate"><span class="pre">sql/rt.sql</span></code> holds only <code class="docutils literal notranslate"><span class="pre">CREATE</span> <span class="pre">...</span> <span class="pre">IF</span> <span class="pre">NOT</span> <span class="pre">EXISTS</span></code> statements, so <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">migrate</span></code> creates what is missing and never alters an existing table. It is safe to run on every deploy.</p>
+<section id="client-tokens">
+<h3>Client tokens<a class="headerlink" href="#client-tokens" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">client</span> <span class="pre">default</span> <span class="pre">my-app</span></code> inserts a row in <code class="docutils literal notranslate"><span class="pre">rt.client</span></code> and prints a token of the form <code class="docutils literal notranslate"><span class="pre">c_</span></code> plus 32 hex characters. A repeat of the same command for the same <code class="docutils literal notranslate"><span class="pre">(tenant,</span> <span class="pre">name)</span></code> replaces the token. The old token stops working at once. That is how you rotate one.</p>
+<p>The token is stored in clear in <code class="docutils literal notranslate"><span class="pre">rt.client.token</span></code>. Anyone who can read that table can act as the client. Treat database read access as token access.</p>
+</section>
+<section id="credentials">
+<h3>Credentials<a class="headerlink" href="#credentials" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">credential</span></code> stores a provider key in <code class="docutils literal notranslate"><span class="pre">rt.credential</span></code>. The key is read from stdin, so it stays out of the shell history and the process list:</p>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><span class="nb">printf</span><span class="w"> </span><span class="s1">'%s'</span><span class="w"> </span><span class="s2">"</span><span class="nv">$PROVIDER_KEY</span><span class="s2">"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>arun<span class="w"> </span>credential<span class="w"> </span>default<span class="w"> </span>openai<span class="w"> </span>https://api.openai.com<span class="w"> </span><span class="m">2000000</span><span class="w"> </span>shared
+</pre></div>
+</div>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>argument</p></th>
+<th class="head"><p>meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">&lt;tenant&gt;</span></code> <code class="docutils literal notranslate"><span class="pre">&lt;name&gt;</span></code></p></td>
+<td><p>The key of the row. A repeat of the same pair replaces the row’s <code class="docutils literal notranslate"><span class="pre">base_url</span></code>, <code class="docutils literal notranslate"><span class="pre">secret</span></code>, <code class="docutils literal notranslate"><span class="pre">daily_token_cap</span></code> and <code class="docutils literal notranslate"><span class="pre">shared</span></code>. It leaves <code class="docutils literal notranslate"><span class="pre">client</span></code> as it was.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">&lt;base_url&gt;</span></code></p></td>
+<td><p>The provider’s OpenAI-compatible root, for example <code class="docutils literal notranslate"><span class="pre">https://api.openai.com</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">[daily_token_cap|-]</span></code></p></td>
+<td><p>Input plus output tokens per UTC day for this credential. <code class="docutils literal notranslate"><span class="pre">-</span></code>, or any value that is not an integer, stores no cap.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">[shared]</span></code></p></td>
+<td><p>The literal word <code class="docutils literal notranslate"><span class="pre">shared</span></code> makes the credential usable by every client of the tenant. Anything else, or nothing, leaves it operator-only.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>It prints <code class="docutils literal notranslate"><span class="pre">arun:</span> <span class="pre">credential</span> <span class="pre">&lt;name&gt;</span> <span class="pre">of</span> <span class="pre">tenant</span> <span class="pre">&lt;tenant&gt;</span> <span class="pre">stored</span> <span class="pre">(&lt;n&gt;</span> <span class="pre">chars,</span> <span class="pre">never</span> <span class="pre">printed)</span></code> and whether it is shared. Leading and trailing whitespace of the secret is trimmed. An empty stdin fails with <code class="docutils literal notranslate"><span class="pre">arun:</span> <span class="pre">no</span> <span class="pre">secret</span> <span class="pre">on</span> <span class="pre">stdin</span></code>.</p>
+<p>A credential made this way has no <code class="docutils literal notranslate"><span class="pre">client</span></code>. No client may bind it to an agent until you mark it shared or assign it a client (see Operator SQL below). A client can also store its own key with the <code class="docutils literal notranslate"><span class="pre">credential</span></code> tool; see <a class="reference internal" href="client-guide.html"><span class="doc">Client guide</span></a>. The secret is stored in clear in <code class="docutils literal notranslate"><span class="pre">rt.credential.secret</span></code>. Anyone who can read that table can read every key. Encryption at rest is not built.</p>
+</section>
+<section id="the-gateway">
+<h3>The gateway<a class="headerlink" href="#the-gateway" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">gateway</span></code> runs the gateway alone. <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">run</span></code> starts it in the same process when <code class="docutils literal notranslate"><span class="pre">ARUN_GATEWAY</span></code> is set. If it is unset, <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">run</span></code> starts no gateway and an agent that has a <code class="docutils literal notranslate"><span class="pre">credential</span></code> waits (see Model keys). What the gateway does is in <a class="reference internal" href="gateway.html"><span class="doc">The model gateway</span></a>. The points an operator needs:</p>
+<ul class="simple">
+<li><p>It speaks plain HTTP on <code class="docutils literal notranslate"><span class="pre">ARUN_GATEWAY</span></code>. It has no TLS on that side. Harness processes on the same host reach it. Keep it on loopback.</p></li>
+<li><p>It accepts only a gateway token (<code class="docutils literal notranslate"><span class="pre">g_</span></code> plus 32 hex characters) as the bearer. Any other bearer, or none, gets 401.</p></li>
+<li><p>It forwards only <code class="docutils literal notranslate"><span class="pre">/v1/chat/completions</span></code>, <code class="docutils literal notranslate"><span class="pre">/v1/responses</span></code>, <code class="docutils literal notranslate"><span class="pre">/v1/embeddings</span></code> and <code class="docutils literal notranslate"><span class="pre">/v1/models</span></code> (and paths below them). Anything else is 404.</p></li>
+<li><p>It reads each credential from <code class="docutils literal notranslate"><span class="pre">rt.credential</span></code> on each call, so a replaced secret takes effect on the next call.</p></li>
+<li><p>It keeps up to 16 idle Postgres connections.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">run</span></code> hands each gateway-mode harness the URL <code class="docutils literal notranslate"><span class="pre">http://&lt;ARUN_GATEWAY&gt;</span></code>, so give <code class="docutils literal notranslate"><span class="pre">ARUN_GATEWAY</span></code> an address a harness can connect to, not <code class="docutils literal notranslate"><span class="pre">0.0.0.0</span></code>.</p></li>
+</ul>
+</section>
+<section id="arun-hub-on-its-own">
+<h3><code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">hub</span></code> on its own<a class="headerlink" href="#arun-hub-on-its-own" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">hub</span></code> serves the contract without running turns. A message sent to an agent then stays pending. Give the hub the same <code class="docutils literal notranslate"><span class="pre">ARUN_LEASE_S</span></code> and <code class="docutils literal notranslate"><span class="pre">ARUN_MAX_TURN_S</span></code> as the dispatcher: an agent’s <code class="docutils literal notranslate"><span class="pre">send</span></code> extends its turn’s lease by <code class="docutils literal notranslate"><span class="pre">ARUN_LEASE_S</span></code>, never past <code class="docutils literal notranslate"><span class="pre">ARUN_MAX_TURN_S</span></code>.</p>
+</section>
+</section>
+<section id="environment">
+<h2>Environment<a class="headerlink" href="#environment" title="Link to this heading">¶</a></h2>
+<p>Configuration is the environment and nothing else. An empty variable counts as unset. A numeric variable that does not parse falls back to its default without a message.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>variable</p></th>
+<th class="head"><p>default</p></th>
+<th class="head"><p>meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_DSN</span></code></p></td>
+<td><p>none, required</p></td>
+<td><p>Postgres connection string. If it carries no password, the runtime looks one up in <code class="docutils literal notranslate"><span class="pre">~/.pgpass</span></code> (below).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_HOME</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">.</span></code></p></td>
+<td><p>The runtime’s own directory, resolved against the working directory. Holds <code class="docutils literal notranslate"><span class="pre">harnesses.json</span></code> and <code class="docutils literal notranslate"><span class="pre">workspaces/</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_HARNESSES</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&lt;ARUN_HOME&gt;/harnesses.json</span></code></p></td>
+<td><p>Path to the harness table.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_HUB</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">127.0.0.1:8470</span></code></p></td>
+<td><p>The address the hub binds. Unless <code class="docutils literal notranslate"><span class="pre">ARUN_HUB_URL</span></code> is set, <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">run</span></code> also hands harnesses the URL <code class="docutils literal notranslate"><span class="pre">http://&lt;ARUN_HUB&gt;/mcp</span></code>, so give it an address a harness can connect to, not <code class="docutils literal notranslate"><span class="pre">0.0.0.0</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_HUB_URL</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">http://&lt;ARUN_HUB&gt;/mcp</span></code></p></td>
+<td><p>The hub URL that harnesses are given. Set it when harnesses reach the hub through another address, such as a proxy or TLS. It does not change where the hub binds.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_GATEWAY</span></code></p></td>
+<td><p>unset</p></td>
+<td><p>The address the gateway binds. Unset: <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">run</span></code> runs no gateway, and <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">gateway</span></code> binds <code class="docutils literal notranslate"><span class="pre">127.0.0.1:8480</span></code>. With <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">run</span></code>, harnesses are given <code class="docutils literal notranslate"><span class="pre">http://&lt;ARUN_GATEWAY&gt;</span></code> as the gateway URL.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_WORKSPACES</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&lt;ARUN_HOME&gt;/workspaces</span></code></p></td>
+<td><p>One directory per agent, <code class="docutils literal notranslate"><span class="pre">&lt;ARUN_WORKSPACES&gt;/&lt;agent&gt;</span></code>, created on the agent’s first turn. It is the session’s working directory. The path uses the agent name only, not the tenant.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_SLOTS</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">4</span></code></p></td>
+<td><p>Turns running at once in this process.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_LEASE_S</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">60</span></code></p></td>
+<td><p>A turn’s lease, in seconds. Extended on progress. The heartbeat runs every third of this.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_MAX_TURN_S</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">900</span></code></p></td>
+<td><p>The hard ceiling on one turn. The lease is never extended past <code class="docutils literal notranslate"><span class="pre">started_at</span></code> plus this. A backstop timeout fires at this plus <code class="docutils literal notranslate"><span class="pre">ARUN_LEASE_S</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_MAX_ATTEMPTS</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">3</span></code></p></td>
+<td><p>Failed attempts on one span of mail before the span is quarantined and its sender told. <code class="docutils literal notranslate"><span class="pre">infra</span></code> ends count at three times this (see Ending a stuck lease).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_POLL_MS</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">100</span></code></p></td>
+<td><p>The inbox poll interval, in milliseconds.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_CANCEL_GRACE_S</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">20</span></code></p></td>
+<td><p>After <code class="docutils literal notranslate"><span class="pre">session/cancel</span></code>, how long the harness has to answer the prompt before its process is killed.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_ORPHAN_S</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">15</span></code></p></td>
+<td><p>A runtime whose heartbeat is older than this is dead, and its leases are orphans. A runtime writes its heartbeat every fifth of this.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_ALLOW_PRIVATE_SERVERS</span></code></p></td>
+<td><p>unset</p></td>
+<td><p>Any non-empty value, including <code class="docutils literal notranslate"><span class="pre">0</span></code>, lets a client’s <code class="docutils literal notranslate"><span class="pre">servers</span></code> name loopback, link-local or private hosts. Leave it unset on a public runtime. Set it for a single-tenant lab.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_TURN_SEND_CAP</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">32</span></code></p></td>
+<td><p>Sends one turn attempt may make. The hub refuses the next one with <code class="docutils literal notranslate"><span class="pre">this</span> <span class="pre">turn</span> <span class="pre">has</span> <span class="pre">sent</span> <span class="pre">&lt;n&gt;</span> <span class="pre">messages,</span> <span class="pre">its</span> <span class="pre">limit;</span> <span class="pre">end</span> <span class="pre">the</span> <span class="pre">turn</span></code>. It counts the attempt’s rows in <code class="docutils literal notranslate"><span class="pre">rt.sent</span></code>. A repeat send the hub absorbs is not counted. Read by the process that runs the hub. A value that does not parse falls back to 32.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_GATEWAY_DEBUG</span></code></p></td>
+<td><p>unset</p></td>
+<td><p>Any non-empty value makes the gateway log one <code class="docutils literal notranslate"><span class="pre">gateway:</span> <span class="pre">debug</span></code> line per call: harness, model, path, body size, and the body’s top-level keys with <code class="docutils literal notranslate"><span class="pre">model</span></code>, <code class="docutils literal notranslate"><span class="pre">stream</span></code>, <code class="docutils literal notranslate"><span class="pre">reasoning</span></code>, <code class="docutils literal notranslate"><span class="pre">include</span></code> and <code class="docutils literal notranslate"><span class="pre">text</span></code>. The prompt is not logged, unless the body is not JSON: then its first 300 bytes are. Use it when a provider rejects a harness’s requests.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_HARNESS_STDERR</span></code></p></td>
+<td><p>unset</p></td>
+<td><p>Any non-empty value lets a harness’s stderr join the runtime’s own stderr. Unset, it is discarded.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_REFUSE_SUBSTR</span></code></p></td>
+<td><p>unset</p></td>
+<td><p>Lab only. If set and non-empty, an agent session’s <code class="docutils literal notranslate"><span class="pre">send</span></code> whose body contains this string is refused with <code class="docutils literal notranslate"><span class="pre">refused:</span> <span class="pre">the</span> <span class="pre">body</span> <span class="pre">contains</span> <span class="pre">a</span> <span class="pre">value</span> <span class="pre">this</span> <span class="pre">lab</span> <span class="pre">run</span> <span class="pre">forbids</span> <span class="pre">on</span> <span class="pre">the</span> <span class="pre">wire</span></code>. Read on every send. The lab scripts use it to test loss. Never set it in production.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Two more variables are read for the database password: <code class="docutils literal notranslate"><span class="pre">PGPASSFILE</span></code> (path to the password file) and <code class="docutils literal notranslate"><span class="pre">HOME</span></code>. A third, <code class="docutils literal notranslate"><span class="pre">ARUN_TEST_DSN</span></code>, belongs to the tests.</p>
+<section id="password-less-dsn">
+<h3>Password-less DSN<a class="headerlink" href="#password-less-dsn" title="Link to this heading">¶</a></h3>
+<p>If <code class="docutils literal notranslate"><span class="pre">ARUN_DSN</span></code> has no password, the runtime reads <code class="docutils literal notranslate"><span class="pre">$PGPASSFILE</span></code>, or <code class="docutils literal notranslate"><span class="pre">$HOME/.pgpass</span></code> if that is unset. The format is libpq’s: <code class="docutils literal notranslate"><span class="pre">host:port:database:user:password</span></code>. A <code class="docutils literal notranslate"><span class="pre">*</span></code> matches anything. Lines starting with <code class="docutils literal notranslate"><span class="pre">#</span></code> are skipped. The first match wins. The port defaults to 5432 when the DSN has none.</p>
+<div class="highlight-sh notranslate"><div class="highlight"><pre><span></span><span class="nb">export</span><span class="w"> </span><span class="nv">ARUN_DSN</span><span class="o">=</span>postgresql://arun@127.0.0.1:5432/arun
+<span class="c1"># ~/.pgpass, mode 0600:</span>
+<span class="c1"># 127.0.0.1:5432:arun:arun:the-password</span>
+</pre></div>
+</div>
+<p>The connection is plain TCP, with no TLS: the runtime expects its database on the same host or a trusted private link.</p>
+</section>
+<section id="connections">
+<h3>Connections<a class="headerlink" href="#connections" title="Link to this heading">¶</a></h3>
+<p>Each live turn holds three Postgres connections: the turn, its heartbeat and its step writer. The dispatcher holds two (the poll and the instance heartbeat). The hub keeps up to 16 idle connections, and so does the gateway if it runs. The steady count is <code class="docutils literal notranslate"><span class="pre">ARUN_SLOTS</span></code> x 3 + 2 + 16 at most, plus 16 with a gateway. The hub and the gateway open more when requests overlap, so leave headroom in <code class="docutils literal notranslate"><span class="pre">max_connections</span></code>.</p>
+</section>
+</section>
+<section id="harnesses-json">
+<span id="harnessesjson"></span><h2>harnesses.json<a class="headerlink" href="#harnesses-json" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">run</span></code> reads a JSON object. Each key is a harness name, the same string an agent’s <code class="docutils literal notranslate"><span class="pre">harness</span></code> field carries. An agent that names a harness missing from the file is left alone by this runtime, with the log line <code class="docutils literal notranslate"><span class="pre">dispatch:</span> <span class="pre">&lt;agent&gt;:</span> <span class="pre">no</span> <span class="pre">harness</span> <span class="pre">'&lt;name&gt;'</span> <span class="pre">configured</span> <span class="pre">here;</span> <span class="pre">its</span> <span class="pre">mail</span> <span class="pre">waits</span> <span class="pre">for</span> <span class="pre">a</span> <span class="pre">runtime</span> <span class="pre">that</span> <span class="pre">has</span> <span class="pre">it</span></code>. The line is logged once per agent, not on each poll. The mail stays pending for a runtime that has the harness.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>field</p></th>
+<th class="head"><p>type</p></th>
+<th class="head"><p>default</p></th>
+<th class="head"><p>meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">argv</span></code></p></td>
+<td><p>array of strings</p></td>
+<td><p>required</p></td>
+<td><p>The command that starts the harness speaking ACP on stdio.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">env</span></code></p></td>
+<td><p>object of strings</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{}</span></code></p></td>
+<td><p>Environment set for the harness process.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pass</span></code></p></td>
+<td><p>array of strings</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">[]</span></code></p></td>
+<td><p>Names of variables copied from the runtime’s own environment into the harness process, if set there.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">model_via</span></code></p></td>
+<td><p>string</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&quot;fixed&quot;</span></code></p></td>
+<td><p>How the harness is told the agent’s model: <code class="docutils literal notranslate"><span class="pre">&quot;option&quot;</span></code> (an ACP <code class="docutils literal notranslate"><span class="pre">model</span></code> config option, set per session), <code class="docutils literal notranslate"><span class="pre">&quot;env:NAME&quot;</span></code> (the model goes in variable <code class="docutils literal notranslate"><span class="pre">NAME</span></code> when the process starts), or <code class="docutils literal notranslate"><span class="pre">&quot;fixed&quot;</span></code> (the harness decides).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">streams</span></code></p></td>
+<td><p>boolean</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">true</span></code></p></td>
+<td><p>Whether the harness emits <code class="docutils literal notranslate"><span class="pre">session/update</span></code> mid-turn. If <code class="docutils literal notranslate"><span class="pre">false</span></code>, its lease follows the ceiling only, because there is no progress to extend it on.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">gateway</span></code></p></td>
+<td><p>object of strings</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{}</span></code></p></td>
+<td><p>Gateway mode. Environment set for a process that serves an agent with a <code class="docutils literal notranslate"><span class="pre">credential</span></code>, templated (below). Empty means the harness cannot be gated.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">gateway_files</span></code></p></td>
+<td><p>object of strings</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{}</span></code></p></td>
+<td><p>Gateway mode. Files written into the process’s fresh home before it starts: path to content, both templated. Mode 0600.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The harness process starts with a cleared environment. It gets <code class="docutils literal notranslate"><span class="pre">env</span></code>, then the variables named in <code class="docutils literal notranslate"><span class="pre">pass</span></code>, then the model variable if <code class="docutils literal notranslate"><span class="pre">model_via</span></code> is <code class="docutils literal notranslate"><span class="pre">env:NAME</span></code>, then <code class="docutils literal notranslate"><span class="pre">PATH</span></code> from the runtime’s environment unless <code class="docutils literal notranslate"><span class="pre">env</span></code> sets one. Nothing else leaks in. Its stderr is discarded unless <code class="docutils literal notranslate"><span class="pre">ARUN_HARNESS_STDERR</span></code> is set, so by default a harness’s own errors do not reach the runtime’s log.</p>
+<p>One process serves one <code class="docutils literal notranslate"><span class="pre">(tenant,</span> <span class="pre">pool,</span> <span class="pre">harness,</span> <span class="pre">model,</span> <span class="pre">credential)</span></code>. The <code class="docutils literal notranslate"><span class="pre">credential</span></code> is the agent’s <code class="docutils literal notranslate"><span class="pre">credential</span></code> field, empty for an agent with none. Many agent sessions live in it. The agent’s <code class="docutils literal notranslate"><span class="pre">pool</span></code> field (default <code class="docutils literal notranslate"><span class="pre">shared</span></code>) splits processes: agents in different pools never share one, and neither do agents with different credentials.</p>
+<p><code class="docutils literal notranslate"><span class="pre">lab/harnesses.example.json</span></code> holds entries for <code class="docutils literal notranslate"><span class="pre">opencode</span></code>, <code class="docutils literal notranslate"><span class="pre">dsh</span></code>, <code class="docutils literal notranslate"><span class="pre">claude</span></code> and <code class="docutils literal notranslate"><span class="pre">codex</span></code>. Two of them need no gateway. As in the file (the <code class="docutils literal notranslate"><span class="pre">claude</span></code> <code class="docutils literal notranslate"><span class="pre">HOME</span></code> is a placeholder there too):</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
+<span class="w"> </span><span class="nt">"dsh"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nt">"argv"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"dsh"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--profile"</span><span class="p">,</span><span class="w"> </span><span class="s2">"acp"</span><span class="p">,</span><span class="w"> </span><span class="s2">"--patch"</span><span class="p">,</span><span class="w"> </span><span class="s2">"/etc/arun/dsh-acp.yml"</span><span class="p">],</span>
+<span class="w">  </span><span class="nt">"env"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"HOME"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/var/lib/arun/dsh-home"</span><span class="p">,</span><span class="w"> </span><span class="nt">"PATH"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/usr/local/bin:/usr/bin:/bin"</span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"pass"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"OPENAI_API_KEY"</span><span class="p">],</span>
+<span class="w">  </span><span class="nt">"model_via"</span><span class="p">:</span><span class="w"> </span><span class="s2">"option"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"streams"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span>
+<span class="w"> </span><span class="p">},</span>
+<span class="w"> </span><span class="nt">"claude"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nt">"argv"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"claude-agent-acp"</span><span class="p">],</span>
+<span class="w">  </span><span class="nt">"env"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"HOME"</span><span class="p">:</span><span class="w"> </span><span class="s2">"&lt;the login's HOME&gt;"</span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"pass"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span>
+<span class="w">  </span><span class="nt">"model_via"</span><span class="p">:</span><span class="w"> </span><span class="s2">"fixed"</span>
+<span class="w"> </span><span class="p">}</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<p>The file also carries a <code class="docutils literal notranslate"><span class="pre">_note</span></code> field per entry. The runtime ignores unknown fields. Notes for each harness:</p>
+<ul class="simple">
+<li><p><strong>dsh</strong> (DeepSeek Harness) takes the model per session through the ACP config option, so <code class="docutils literal notranslate"><span class="pre">model_via</span></code> is <code class="docutils literal notranslate"><span class="pre">&quot;option&quot;</span></code>. It emits no <code class="docutils literal notranslate"><span class="pre">session/update</span></code> mid-turn, so <code class="docutils literal notranslate"><span class="pre">streams</span></code> is <code class="docutils literal notranslate"><span class="pre">false</span></code> and its lease follows the ceiling only.</p></li>
+<li><p><strong>claude</strong> (<code class="docutils literal notranslate"><span class="pre">claude-agent-acp</span></code>) uses a subscription login, which is a <code class="docutils literal notranslate"><span class="pre">HOME</span></code> directory and not a key. The process runs as that <code class="docutils literal notranslate"><span class="pre">HOME</span></code>. <code class="docutils literal notranslate"><span class="pre">pass</span></code> is empty.</p></li>
+<li><p><strong>opencode</strong> and <strong>codex</strong> have gateway mappings, shown below. They also list <code class="docutils literal notranslate"><span class="pre">pass:</span> <span class="pre">[&quot;OPENAI_API_KEY&quot;]</span></code>, which applies only to an agent with no <code class="docutils literal notranslate"><span class="pre">credential</span></code>.</p></li>
+</ul>
+<section id="gateway-mode">
+<h3>Gateway mode<a class="headerlink" href="#gateway-mode" title="Link to this heading">¶</a></h3>
+<p>A process is in gateway mode when the agent has a <code class="docutils literal notranslate"><span class="pre">credential</span></code>, the runtime runs a gateway, and the harness has a non-empty <code class="docutils literal notranslate"><span class="pre">gateway</span></code> field. In that mode the runtime does this at spawn:</p>
+<ol class="arabic simple">
+<li><p>It mints a gateway token (<code class="docutils literal notranslate"><span class="pre">g_</span></code> plus 32 hex characters).</p></li>
+<li><p>It makes a fresh, empty home directory, <code class="docutils literal notranslate"><span class="pre">&lt;ARUN_WORKSPACES&gt;/.homes/&lt;16</span> <span class="pre">characters</span> <span class="pre">of</span> <span class="pre">the</span> <span class="pre">token&gt;</span></code>. This is <code class="docutils literal notranslate"><span class="pre">{home}</span></code>.</p></li>
+<li><p>It writes each <code class="docutils literal notranslate"><span class="pre">gateway_files</span></code> entry under that home, with mode 0600.</p></li>
+<li><p>It sets each <code class="docutils literal notranslate"><span class="pre">gateway</span></code> variable, and the spec’s own <code class="docutils literal notranslate"><span class="pre">env</span></code> with <code class="docutils literal notranslate"><span class="pre">{home}</span></code> filled in.</p></li>
+<li><p>It does not copy any <code class="docutils literal notranslate"><span class="pre">pass</span></code> variable. A process in gateway mode gets no key from the runtime’s environment.</p></li>
+<li><p>After the process starts, it records the process in <code class="docutils literal notranslate"><span class="pre">rt.proc</span></code> and the token in <code class="docutils literal notranslate"><span class="pre">rt.gateway_token</span></code>. The token is usable only once that row exists.</p></li>
+</ol>
+<p>Templates. Four are substituted in <code class="docutils literal notranslate"><span class="pre">gateway</span></code> values and in <code class="docutils literal notranslate"><span class="pre">gateway_files</span></code> paths and contents. <code class="docutils literal notranslate"><span class="pre">{home}</span></code> is also substituted in the spec’s <code class="docutils literal notranslate"><span class="pre">env</span></code> values, in gateway mode only.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>template</p></th>
+<th class="head"><p>value</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">{home}</span></code></p></td>
+<td><p>The fresh home directory of this process.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">{token}</span></code></p></td>
+<td><p>The process’s gateway token. It is the process’s “API key”.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">{url}</span></code></p></td>
+<td><p>The gateway’s base URL, <code class="docutils literal notranslate"><span class="pre">http://&lt;ARUN_GATEWAY&gt;</span></code>, with no path. Providers’ <code class="docutils literal notranslate"><span class="pre">/v1</span></code> goes in the template.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">{model}</span></code></p></td>
+<td><p>The model of the agent row.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>When the process is dropped, the runtime kills its process group, removes its home, revokes its token and deletes its <code class="docutils literal notranslate"><span class="pre">rt.proc</span></code> row. A dead runtime’s processes are swept by a live one (see Several runtimes).</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>A harness’s key store, or a login kept in its home, is a leak. In the 1.1 proofs, opencode kept a real key in its auth store, and Codex used a key left in its home by an earlier run in preference to anything in its environment. This is why gateway mode never reuses a home. Do not point <code class="docutils literal notranslate"><span class="pre">{home}</span></code> at a directory that holds a key or a login. Non-gateway harnesses (the <code class="docutils literal notranslate"><span class="pre">dsh</span></code> and <code class="docutils literal notranslate"><span class="pre">claude</span></code> entries above) still run in the home you give them.</p>
+</div>
+<p>The example file has gateway mappings for <code class="docutils literal notranslate"><span class="pre">codex</span></code> and <code class="docutils literal notranslate"><span class="pre">opencode</span></code>. Their variables and files are:</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
+<span class="w"> </span><span class="nt">"codex"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nt">"argv"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"codex-acp"</span><span class="p">],</span>
+<span class="w">  </span><span class="nt">"env"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"HOME"</span><span class="p">:</span><span class="w"> </span><span class="s2">"{home}"</span><span class="p">,</span><span class="w"> </span><span class="nt">"CODEX_HOME"</span><span class="p">:</span><span class="w"> </span><span class="s2">"{home}/.codex"</span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"pass"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"OPENAI_API_KEY"</span><span class="p">],</span>
+<span class="w">  </span><span class="nt">"model_via"</span><span class="p">:</span><span class="w"> </span><span class="s2">"fixed"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"gateway"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"OPENAI_API_KEY"</span><span class="p">:</span><span class="w"> </span><span class="s2">"{token}"</span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"gateway_files"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">   </span><span class="nt">"{home}/.codex/config.toml"</span><span class="p">:</span><span class="w"> </span><span class="s2">"model = \"{model}\"\nmodel_provider = \"arun\"\napproval_policy = \"never\"\nsandbox_mode = \"workspace-write\"\n\n[model_providers.arun]\nname = \"arun gateway\"\nbase_url = \"{url}/v1\"\nenv_key = \"OPENAI_API_KEY\"\nwire_api = \"responses\"\n"</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="w"> </span><span class="p">},</span>
+<span class="w"> </span><span class="nt">"opencode"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">  </span><span class="nt">"argv"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"opencode"</span><span class="p">,</span><span class="w"> </span><span class="s2">"acp"</span><span class="p">],</span>
+<span class="w">  </span><span class="nt">"env"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"HOME"</span><span class="p">:</span><span class="w"> </span><span class="s2">"{home}"</span><span class="p">,</span><span class="w"> </span><span class="nt">"XDG_CONFIG_HOME"</span><span class="p">:</span><span class="w"> </span><span class="s2">"{home}/.config"</span><span class="p">,</span><span class="w"> </span><span class="nt">"XDG_DATA_HOME"</span><span class="p">:</span><span class="w"> </span><span class="s2">"{home}/.local/share"</span><span class="p">,</span><span class="w"> </span><span class="nt">"XDG_CACHE_HOME"</span><span class="p">:</span><span class="w"> </span><span class="s2">"{home}/.cache"</span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"pass"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"OPENAI_API_KEY"</span><span class="p">],</span>
+<span class="w">  </span><span class="nt">"model_via"</span><span class="p">:</span><span class="w"> </span><span class="s2">"fixed"</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">"gateway"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"OPENAI_API_KEY"</span><span class="p">:</span><span class="w"> </span><span class="s2">"{token}"</span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"gateway_files"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">   </span><span class="nt">"{home}/.config/opencode/opencode.json"</span><span class="p">:</span><span class="w"> </span><span class="s2">"&lt;one JSON line: see lab/harnesses.example.json&gt;"</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="w"> </span><span class="p">}</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<p>The <code class="docutils literal notranslate"><span class="pre">codex</span></code> file, as TOML once the <code class="docutils literal notranslate"><span class="pre">\n</span></code> are expanded:</p>
+<div class="highlight-toml notranslate"><div class="highlight"><pre><span></span><span class="n">model</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"{model}"</span>
+<span class="n">model_provider</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"arun"</span>
+<span class="n">approval_policy</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"never"</span>
+<span class="n">sandbox_mode</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"workspace-write"</span>
+
+<span class="k">[model_providers.arun]</span>
+<span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"arun gateway"</span>
+<span class="n">base_url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"{url}/v1"</span>
+<span class="n">env_key</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"OPENAI_API_KEY"</span>
+<span class="n">wire_api</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"responses"</span>
+</pre></div>
+</div>
+<p>Notes from the example file:</p>
+<ul class="simple">
+<li><p><strong>codex</strong> ignores <code class="docutils literal notranslate"><span class="pre">OPENAI_BASE_URL</span></code> and reads the built-in provider’s key only from <code class="docutils literal notranslate"><span class="pre">auth.json</span></code>. So gateway mode gives it a custom <code class="docutils literal notranslate"><span class="pre">model_provider</span></code> in <code class="docutils literal notranslate"><span class="pre">CODEX_HOME/config.toml</span></code>, with <code class="docutils literal notranslate"><span class="pre">base_url</span></code> set to the gateway and <code class="docutils literal notranslate"><span class="pre">env_key</span></code> naming the variable that holds the token. <code class="docutils literal notranslate"><span class="pre">gpt-5.4-nano</span></code> rejects Codex’s <code class="docutils literal notranslate"><span class="pre">tool_search</span></code> tool, so use <code class="docutils literal notranslate"><span class="pre">gpt-5.4-mini</span></code> or above.</p></li>
+<li><p><strong>opencode</strong> falls back to its own free provider when a model is unavailable, and its built-in <code class="docutils literal notranslate"><span class="pre">openai</span></code> provider sends reasoning options some models reject once a custom base URL is set. So gateway mode writes a fresh config per process: a custom OpenAI-compatible provider named <code class="docutils literal notranslate"><span class="pre">arun</span></code>, its <code class="docutils literal notranslate"><span class="pre">baseURL</span></code> set to <code class="docutils literal notranslate"><span class="pre">{url}/v1</span></code>, the model pinned to <code class="docutils literal notranslate"><span class="pre">{model}</span></code>, and the built-in providers <code class="docutils literal notranslate"><span class="pre">opencode</span></code> and <code class="docutils literal notranslate"><span class="pre">openai</span></code> disabled.</p></li>
+</ul>
+<p>The <code class="docutils literal notranslate"><span class="pre">opencode</span></code> file is one long line of JSON. It is not repeated here; copy it from <code class="docutils literal notranslate"><span class="pre">lab/harnesses.example.json</span></code>.</p>
+</section>
+<section id="model-keys">
+<h3>Model keys<a class="headerlink" href="#model-keys" title="Link to this heading">¶</a></h3>
+<p>There are two ways for a model key to reach a harness.</p>
+<p><strong>Through <code class="docutils literal notranslate"><span class="pre">pass</span></code></strong> (an agent with no <code class="docutils literal notranslate"><span class="pre">credential</span></code>). The runtime copies the key from its own environment into the harness process. Every such process gets the same value, and any tool the harness starts can inherit it. Only <code class="docutils literal notranslate"><span class="pre">turn_token_cap</span></code> (from streamed usage) and the turn ceiling stop a looping agent.</p>
+<p><strong>Through the gateway</strong> (an agent whose <code class="docutils literal notranslate"><span class="pre">credential</span></code> names a row in <code class="docutils literal notranslate"><span class="pre">rt.credential</span></code>). The key stays in the database and the gateway. The harness process holds a gateway token and nothing else. The gateway meters each call into <code class="docutils literal notranslate"><span class="pre">rt.call</span></code>, refuses with 402 once the turn’s <code class="docutils literal notranslate"><span class="pre">turn_token_cap</span></code> or the credential’s <code class="docutils literal notranslate"><span class="pre">daily_token_cap</span></code> is reached. The dispatcher ends an attempt that saw a turn-cap 402 as <code class="docutils literal notranslate"><span class="pre">budget</span></code>, and one that saw a daily-cap 402 as <code class="docutils literal notranslate"><span class="pre">held</span></code> (see Ending a stuck lease).</p>
+<p>An agent with a <code class="docutils literal notranslate"><span class="pre">credential</span></code> is claimed only if all of these hold, otherwise its mail waits:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">ARUN_GATEWAY</span></code> is set on this runtime.</p></li>
+<li><p>Its harness exists in <code class="docutils literal notranslate"><span class="pre">harnesses.json</span></code> and has a non-empty <code class="docutils literal notranslate"><span class="pre">gateway</span></code> field.</p></li>
+</ul>
+<p>If the harness is missing, the log says <code class="docutils literal notranslate"><span class="pre">dispatch:</span> <span class="pre">&lt;agent&gt;:</span> <span class="pre">no</span> <span class="pre">harness</span> <span class="pre">'&lt;name&gt;'</span> <span class="pre">configured</span> <span class="pre">here;</span> <span class="pre">its</span> <span class="pre">mail</span> <span class="pre">waits</span> <span class="pre">for</span> <span class="pre">a</span> <span class="pre">runtime</span> <span class="pre">that</span> <span class="pre">has</span> <span class="pre">it</span></code>. If the gateway or the mapping is missing, it says <code class="docutils literal notranslate"><span class="pre">dispatch:</span> <span class="pre">&lt;agent&gt;:</span> <span class="pre">credential</span> <span class="pre">'&lt;name&gt;'</span> <span class="pre">needs</span> <span class="pre">a</span> <span class="pre">gateway</span> <span class="pre">and</span> <span class="pre">a</span> <span class="pre">harness</span> <span class="pre">with</span> <span class="pre">a</span> <span class="pre">gateway</span> <span class="pre">mapping;</span> <span class="pre">its</span> <span class="pre">mail</span> <span class="pre">waits</span></code>. Each line is logged once per agent, not on every poll. The row is left for a runtime that can serve it. Nothing quarantines it.</p>
+<p>After a credentialed turn ends normally, the runtime checks the turn’s gateway record. If the turn produced output with no successful gateway call, or the usage the harness reported is more than a quarter above what the gateway metered, the runtime writes <code class="docutils literal notranslate"><span class="pre">BYPASS:</span> <span class="pre">the</span> <span class="pre">harness</span> <span class="pre">reached</span> <span class="pre">a</span> <span class="pre">model</span> <span class="pre">by</span> <span class="pre">another</span> <span class="pre">route:</span> <span class="pre">...</span></code> into the turn’s <code class="docutils literal notranslate"><span class="pre">error</span></code>, sends a message from <code class="docutils literal notranslate"><span class="pre">arun</span></code> to each sender of the span (thread <code class="docutils literal notranslate"><span class="pre">arun-bypass-&lt;agent&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">reply_to</span></code> the span start) with that text and a note that the reply was unmetered, and logs it. Calls recorded as <code class="docutils literal notranslate"><span class="pre">shared</span></code> for the same tenant by the turn’s own process during the turn count as seen, and so do calls attributed to the turn. It cannot stop the call. Use egress rules on the harness process for that.</p>
+<p>A key in the gateway is held in clear in <code class="docutils literal notranslate"><span class="pre">rt.credential</span></code>. A process in gateway mode holds a token, and the token works until it is revoked. It reaches only the four paths above, with the credential’s key and the agent row’s model.</p>
+<p>The runtime also answers every ACP permission request by choosing <code class="docutils literal notranslate"><span class="pre">allow_once</span></code>, or <code class="docutils literal notranslate"><span class="pre">allow_always</span></code> if that is all that is offered. If neither is offered it answers <code class="docutils literal notranslate"><span class="pre">cancelled</span></code>. A harness acts with the rights of the user that runs <code class="docutils literal notranslate"><span class="pre">arun</span></code>. A sandbox is not built.</p>
+</section>
+</section>
+<section id="several-runtimes-on-one-database">
+<h2>Several runtimes on one database<a class="headerlink" href="#several-runtimes-on-one-database" title="Link to this heading">¶</a></h2>
+<p>Run as many <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">run</span></code> processes as you like against one database. Each has an owner id built from the hostname, its process id and eight random hex characters. Each turn row carries the owner that leased it.</p>
+<ul class="simple">
+<li><p>A runtime writes <code class="docutils literal notranslate"><span class="pre">rt.runtime.heartbeat_at</span></code> every <code class="docutils literal notranslate"><span class="pre">ARUN_ORPHAN_S</span></code> / 5 seconds.</p></li>
+<li><p>Each runtime, on each poll, ends the leases of any other owner whose heartbeat is older than <code class="docutils literal notranslate"><span class="pre">ARUN_ORPHAN_S</span></code>. The turn ends as <code class="docutils literal notranslate"><span class="pre">expired</span></code> with the error <code class="docutils literal notranslate"><span class="pre">owner</span> <span class="pre">gone</span></code>. The sweep first kills the dead attempt’s harness process group. It then does the same for every group the dead runtime recorded in <code class="docutils literal notranslate"><span class="pre">rt.proc</span></code>, idle or not: it kills the group (only if <code class="docutils literal notranslate"><span class="pre">/proc/&lt;pgid&gt;/stat</span></code> still shows the recorded start time), revokes the group’s gateway token and deletes the row. It logs <code class="docutils literal notranslate"><span class="pre">dispatch:</span> <span class="pre">dead</span> <span class="pre">runtime</span> <span class="pre">left</span> <span class="pre">&lt;n&gt;</span> <span class="pre">harness</span> <span class="pre">group(s):</span> <span class="pre">killed,</span> <span class="pre">their</span> <span class="pre">gateway</span> <span class="pre">tokens</span> <span class="pre">revoked</span></code>.</p></li>
+<li><p>The claim uses <code class="docutils literal notranslate"><span class="pre">FOR</span> <span class="pre">UPDATE</span> <span class="pre">SKIP</span> <span class="pre">LOCKED</span></code>, so two runtimes do not take the same agent.</p></li>
+<li><p>A harness session lives in one runtime’s process. If a different runtime serves the agent’s next turn, it builds a new session and rotates the agent’s hub token. It rebuilds the session from the charter, the memory and the last 40 messages on the wire with that agent.</p></li>
+</ul>
+<p>Limits. The sweep signals process groups by id on the machine that runs it, so run all runtimes of one database on one host. A cross-host sweep is not built. A gateway token is stamped with the owner that minted it, so a call is attributed only to turns of that runtime. Give every runtime a <code class="docutils literal notranslate"><span class="pre">harnesses.json</span></code> with the same harness names, or an agent whose harness a runtime lacks is skipped by that runtime only. An orphaned turn counts as a failed attempt toward <code class="docutils literal notranslate"><span class="pre">ARUN_MAX_ATTEMPTS</span></code>.</p>
+</section>
+<section id="logs">
+<h2>Logs<a class="headerlink" href="#logs" title="Link to this heading">¶</a></h2>
+<p>All output goes to stderr. There is no log file and no log level. Line prefixes:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>prefix</p></th>
+<th class="head"><p>example</p></th>
+<th class="head"><p>meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">arun:</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">arun:</span> <span class="pre">rt</span> <span class="pre">schema</span> <span class="pre">applied</span></code></p></td>
+<td><p>A command’s own result or error.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">hub:</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">hub:</span> <span class="pre">listening</span> <span class="pre">on</span> <span class="pre">127.0.0.1:8470</span></code></p></td>
+<td><p>The hub started, or failed (<code class="docutils literal notranslate"><span class="pre">arun:</span> <span class="pre">hub:</span> <span class="pre">Address</span> <span class="pre">already</span> <span class="pre">in</span> <span class="pre">use</span> <span class="pre">(os</span> <span class="pre">error</span> <span class="pre">98)</span></code> and exit 1).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">dispatch:</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">dispatch:</span> <span class="pre">owner</span> <span class="pre">&lt;id&gt;,</span> <span class="pre">4</span> <span class="pre">slots,</span> <span class="pre">lease</span> <span class="pre">60s,</span> <span class="pre">ceiling</span> <span class="pre">900s,</span> <span class="pre">poll</span> <span class="pre">100ms</span></code></p></td>
+<td><p>Startup, database retries, orphan sweeps, skipped agents, quarantines.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">turn</span> <span class="pre">N:</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">turn</span> <span class="pre">12:</span> <span class="pre">probe</span> <span class="pre">on</span> <span class="pre">opencode/gpt-5.4-nano:</span> <span class="pre">end_turn,</span> <span class="pre">3</span> <span class="pre">steps,</span> <span class="pre">4.2s</span></code></p></td>
+<td><p>A turn ended. A failure reads <code class="docutils literal notranslate"><span class="pre">turn</span> <span class="pre">N:</span> <span class="pre">&lt;agent&gt;:</span> <span class="pre">&lt;reason&gt;:</span> <span class="pre">&lt;detail&gt;</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">gateway:</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">gateway:</span> <span class="pre">default</span> <span class="pre">opencode</span> <span class="pre">gpt-5.4-nano</span> <span class="pre">/v1/chat/completions</span> <span class="pre">→</span> <span class="pre">200</span> <span class="pre">in=8000</span> <span class="pre">out=40</span> <span class="pre">turn=12</span></code></p></td>
+<td><p>The gateway started, or one call recorded: tenant, harness, model, path, status, tokens (<code class="docutils literal notranslate"><span class="pre">(estimated)</span></code> after them if the provider gave no usage), the attributed turn (<code class="docutils literal notranslate"><span class="pre">-</span></code> if none) and <code class="docutils literal notranslate"><span class="pre">shared</span></code> if two turns shared the process. A refused call is logged as `gateway: <tenant> <harness> <model> <path> → 402 &lt;turn_cap</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">acp:</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">acp:</span> <span class="pre">harness</span> <span class="pre">asked</span> <span class="pre">fs/read_text_file</span> <span class="pre">(params</span> <span class="pre">...);</span> <span class="pre">answered</span> <span class="pre">method-not-found</span></code></p></td>
+<td><p>A harness sent a request the runtime does not serve (answered with JSON-RPC error -32601), or a notification other than <code class="docutils literal notranslate"><span class="pre">session/update</span></code> (logged as <code class="docutils literal notranslate"><span class="pre">acp:</span> <span class="pre">harness</span> <span class="pre">notification</span> <span class="pre">&lt;method&gt;</span></code>).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pool:</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">pool:</span> <span class="pre">opencode/gpt-5.4-nano</span> <span class="pre">up</span> <span class="pre">for</span> <span class="pre">default:shared</span> <span class="pre">(loadSession=true,</span> <span class="pre">mcp=…)</span></code></p></td>
+<td><p>A harness process started for a <code class="docutils literal notranslate"><span class="pre">(tenant,</span> <span class="pre">pool)</span></code>, with the capabilities it reported.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pg:</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">pg:</span> <span class="pre">connection</span> <span class="pre">ended:</span> <span class="pre">…</span></code></p></td>
+<td><p>A database connection dropped.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The log is a convenience. The record is <code class="docutils literal notranslate"><span class="pre">rt.turn</span></code> and <code class="docutils literal notranslate"><span class="pre">rt.step</span></code>; see <a class="reference internal" href="record.html"><span class="doc">The record</span></a>.</p>
+</section>
+<section id="operator-sql">
+<h2>Operator SQL<a class="headerlink" href="#operator-sql" title="Link to this heading">¶</a></h2>
+<p>Run these as a database user that owns the <code class="docutils literal notranslate"><span class="pre">rt</span></code> schema.</p>
+<section id="create-an-agent-as-the-operator">
+<h3>Create an agent as the operator<a class="headerlink" href="#create-an-agent-as-the-operator" title="Link to this heading">¶</a></h3>
+<p>An agent made in SQL has no client, and no client may change it or retire it until you assign one.</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">rt</span><span class="p">.</span><span class="n">agent</span><span class="w"> </span><span class="p">(</span><span class="n">tenant</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">charter</span><span class="p">,</span><span class="w"> </span><span class="n">harness</span><span class="p">,</span><span class="w"> </span><span class="n">model</span><span class="p">)</span>
+<span class="k">VALUES</span><span class="w"> </span><span class="p">(</span><span class="s1">'default'</span><span class="p">,</span><span class="w"> </span><span class="s1">'ops-bot'</span><span class="p">,</span><span class="w"> </span><span class="s1">'You are ops-bot. Answer in one sentence.'</span><span class="p">,</span><span class="w"> </span><span class="s1">'opencode'</span><span class="p">,</span><span class="w"> </span><span class="s1">'gpt-5.4-nano'</span><span class="p">);</span>
+
+<span class="c1">-- hand it to a client; from then on that client owns it</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">rt</span><span class="p">.</span><span class="n">agent</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">client</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'my-app'</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">tenant</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'default'</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'ops-bot'</span><span class="p">;</span>
+</pre></div>
+</div>
+<p>Until <code class="docutils literal notranslate"><span class="pre">client</span></code> is set, an <code class="docutils literal notranslate"><span class="pre">agent</span></code> call on that name returns <code class="docutils literal notranslate"><span class="pre">refused:</span> <span class="pre">agent</span> <span class="pre">ops-bot</span> <span class="pre">was</span> <span class="pre">made</span> <span class="pre">by</span> <span class="pre">the</span> <span class="pre">operator:</span> <span class="pre">only</span> <span class="pre">the</span> <span class="pre">operator</span> <span class="pre">changes</span> <span class="pre">it</span> <span class="pre">(or</span> <span class="pre">assigns</span> <span class="pre">it</span> <span class="pre">a</span> <span class="pre">client)</span></code>.</p>
+</section>
+<section id="give-a-credential-to-a-client-or-share-it">
+<h3>Give a credential to a client, or share it<a class="headerlink" href="#give-a-credential-to-a-client-or-share-it" title="Link to this heading">¶</a></h3>
+<p>A credential made with <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">credential</span></code> has no client and is not shared, so no client may bind it to an agent. A client’s <code class="docutils literal notranslate"><span class="pre">agent</span></code> call that names it returns <code class="docutils literal notranslate"><span class="pre">refused:</span> <span class="pre">credential</span> <span class="pre">&lt;name&gt;</span> <span class="pre">was</span> <span class="pre">stored</span> <span class="pre">by</span> <span class="pre">the</span> <span class="pre">operator</span> <span class="pre">and</span> <span class="pre">is</span> <span class="pre">not</span> <span class="pre">shared</span></code>. Choose one:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="c1">-- hand it to one client; only that client's agents may use it, and only that client may replace it</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">rt</span><span class="p">.</span><span class="n">credential</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">client</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'my-app'</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">tenant</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'default'</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'openai'</span><span class="p">;</span>
+
+<span class="c1">-- or share it with every client of the tenant</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">rt</span><span class="p">.</span><span class="n">credential</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">shared</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">true</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">tenant</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'default'</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'openai'</span><span class="p">;</span>
+</pre></div>
+</div>
+<p>A credential that belongs to client A is refused to client B (<code class="docutils literal notranslate"><span class="pre">credential</span> <span class="pre">&lt;name&gt;</span> <span class="pre">belongs</span> <span class="pre">to</span> <span class="pre">another</span> <span class="pre">client</span> <span class="pre">of</span> <span class="pre">this</span> <span class="pre">tenant</span></code>). A name that does not exist is refused with <code class="docutils literal notranslate"><span class="pre">credential</span> <span class="pre">&lt;name&gt;:</span> <span class="pre">no</span> <span class="pre">such</span> <span class="pre">credential</span> <span class="pre">in</span> <span class="pre">your</span> <span class="pre">tenant</span></code>. A client cannot overwrite an operator credential: the <code class="docutils literal notranslate"><span class="pre">credential</span></code> tool returns <code class="docutils literal notranslate"><span class="pre">refused:</span> <span class="pre">credential</span> <span class="pre">&lt;name&gt;</span> <span class="pre">was</span> <span class="pre">stored</span> <span class="pre">by</span> <span class="pre">the</span> <span class="pre">operator</span></code>.</p>
+</section>
+<section id="read-the-gateway-s-record">
+<span id="read-the-gateways-record"></span><h3>Read the gateway’s record<a class="headerlink" href="#read-the-gateway-s-record" title="Link to this heading">¶</a></h3>
+<p>One row of <code class="docutils literal notranslate"><span class="pre">rt.call</span></code> per call. Tokens per credential per UTC day, the same day the daily cap uses:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">SELECT</span><span class="w"> </span><span class="n">tenant</span><span class="p">,</span><span class="w"> </span><span class="n">credential</span><span class="p">,</span>
+<span class="w">       </span><span class="p">(</span><span class="k">at</span><span class="w"> </span><span class="k">AT</span><span class="w"> </span><span class="k">TIME</span><span class="w"> </span><span class="k">ZONE</span><span class="w"> </span><span class="s1">'UTC'</span><span class="p">)::</span><span class="nb">date</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">day</span><span class="p">,</span>
+<span class="w">       </span><span class="k">count</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w">                                   </span><span class="k">AS</span><span class="w"> </span><span class="n">calls</span><span class="p">,</span>
+<span class="w">       </span><span class="k">count</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="n">FILTER</span><span class="w"> </span><span class="p">(</span><span class="k">WHERE</span><span class="w"> </span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">402</span><span class="p">)</span><span class="w">       </span><span class="k">AS</span><span class="w"> </span><span class="n">refused</span><span class="p">,</span>
+<span class="w">       </span><span class="k">count</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="n">FILTER</span><span class="w"> </span><span class="p">(</span><span class="k">WHERE</span><span class="w"> </span><span class="n">estimated</span><span class="p">)</span><span class="w">          </span><span class="k">AS</span><span class="w"> </span><span class="n">estimated</span><span class="p">,</span>
+<span class="w">       </span><span class="k">sum</span><span class="p">(</span><span class="k">coalesce</span><span class="p">(</span><span class="n">tokens_in</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">))</span><span class="w">                </span><span class="k">AS</span><span class="w"> </span><span class="n">tokens_in</span><span class="p">,</span>
+<span class="w">       </span><span class="k">sum</span><span class="p">(</span><span class="k">coalesce</span><span class="p">(</span><span class="n">tokens_out</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">))</span><span class="w">               </span><span class="k">AS</span><span class="w"> </span><span class="n">tokens_out</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">rt</span><span class="p">.</span><span class="k">call</span>
+<span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">,</span><span class="w"> </span><span class="mi">3</span>
+<span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="k">day</span><span class="w"> </span><span class="k">DESC</span><span class="p">,</span><span class="w"> </span><span class="n">tenant</span><span class="p">,</span><span class="w"> </span><span class="n">credential</span><span class="p">;</span>
+
+<span class="c1">-- calls of one turn</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">path</span><span class="p">,</span><span class="w"> </span><span class="n">status</span><span class="p">,</span><span class="w"> </span><span class="n">tokens_in</span><span class="p">,</span><span class="w"> </span><span class="n">tokens_out</span><span class="p">,</span><span class="w"> </span><span class="n">estimated</span><span class="p">,</span><span class="w"> </span><span class="n">shared</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">rt</span><span class="p">.</span><span class="k">call</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">turn_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">12</span><span class="w"> </span><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">id</span><span class="p">;</span>
+
+<span class="c1">-- the credential, without its secret</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">tenant</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">base_url</span><span class="p">,</span><span class="w"> </span><span class="n">daily_token_cap</span><span class="p">,</span><span class="w"> </span><span class="n">client</span><span class="p">,</span><span class="w"> </span><span class="n">shared</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">rt</span><span class="p">.</span><span class="n">credential</span><span class="p">;</span>
+</pre></div>
+</div>
+<p>Limits of the record. <code class="docutils literal notranslate"><span class="pre">turn_id</span></code> is set only when exactly one live turn ran in the calling process; with two, the row has <code class="docutils literal notranslate"><span class="pre">shared</span> <span class="pre">=</span> <span class="pre">true</span></code> and no <code class="docutils literal notranslate"><span class="pre">turn_id</span></code>. Where a call with status 200 (not a model list) came back with no usage the gateway can read, the row is an estimate (<code class="docutils literal notranslate"><span class="pre">estimated</span> <span class="pre">=</span> <span class="pre">true</span></code>): request bytes divided by 4 as input, 0 as output. A streamed call whose stream carries no usage is estimated the same way. An error or a model list carries no tokens and is not estimated. A 402 row has no tokens and a <code class="docutils literal notranslate"><span class="pre">note</span></code> (<code class="docutils literal notranslate"><span class="pre">turn_cap</span></code> or <code class="docutils literal notranslate"><span class="pre">daily_cap</span></code>). Each cap is checked before a call and not during it, so a turn or a day can end past its cap by one call.</p>
+</section>
+<section id="inspect-turns">
+<h3>Inspect turns<a class="headerlink" href="#inspect-turns" title="Link to this heading">¶</a></h3>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="c1">-- the last turns, newest first</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">tenant</span><span class="p">,</span><span class="w"> </span><span class="n">agent</span><span class="p">,</span><span class="w"> </span><span class="n">harness</span><span class="p">,</span><span class="w"> </span><span class="n">model</span><span class="p">,</span><span class="w"> </span><span class="n">started_at</span><span class="p">,</span><span class="w"> </span><span class="n">ended_at</span><span class="p">,</span><span class="w"> </span><span class="n">stop_reason</span><span class="p">,</span><span class="w"> </span><span class="n">tokens_in</span><span class="p">,</span><span class="w"> </span><span class="n">tokens_out</span><span class="p">,</span><span class="w"> </span><span class="n">error</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">rt</span><span class="p">.</span><span class="n">turn</span><span class="w"> </span><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="k">DESC</span><span class="w"> </span><span class="k">LIMIT</span><span class="w"> </span><span class="mi">20</span><span class="p">;</span>
+
+<span class="c1">-- live leases (a row with ended_at IS NULL is the lease)</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">agent</span><span class="p">,</span><span class="w"> </span><span class="k">owner</span><span class="p">,</span><span class="w"> </span><span class="n">started_at</span><span class="p">,</span><span class="w"> </span><span class="n">heartbeat_at</span><span class="p">,</span><span class="w"> </span><span class="n">lease_until</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">rt</span><span class="p">.</span><span class="n">turn</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">ended_at</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NULL</span><span class="p">;</span>
+
+<span class="c1">-- one turn's steps, in order</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">seq</span><span class="p">,</span><span class="w"> </span><span class="n">kind</span><span class="p">,</span><span class="w"> </span><span class="k">left</span><span class="p">(</span><span class="n">content</span><span class="p">,</span><span class="w"> </span><span class="mi">80</span><span class="p">),</span><span class="w"> </span><span class="k">update</span><span class="o">-&gt;&gt;</span><span class="s1">'status'</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">rt</span><span class="p">.</span><span class="n">step</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">turn_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">12</span><span class="w"> </span><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">seq</span><span class="p">;</span>
+
+<span class="c1">-- quarantined spans</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">agent</span><span class="p">,</span><span class="w"> </span><span class="n">from_msg_id</span><span class="p">,</span><span class="w"> </span><span class="n">to_msg_id</span><span class="p">,</span><span class="w"> </span><span class="n">error</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">rt</span><span class="p">.</span><span class="n">turn</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">stop_reason</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'quarantined'</span><span class="p">;</span>
+</pre></div>
+</div>
+</section>
+<section id="ending-a-stuck-lease">
+<h3>Ending a stuck lease<a class="headerlink" href="#ending-a-stuck-lease" title="Link to this heading">¶</a></h3>
+<p>Wait first. The runtime ends every lease by itself:</p>
+<ol class="arabic simple">
+<li><p>A harness that stops producing events stops extending its lease. The heartbeat sees the lease behind the clock, cancels the prompt, waits <code class="docutils literal notranslate"><span class="pre">ARUN_CANCEL_GRACE_S</span></code> for the harness to answer, kills the harness if it does not, and ends the turn as <code class="docutils literal notranslate"><span class="pre">expired</span></code>.</p></li>
+<li><p>A turn that outlives <code class="docutils literal notranslate"><span class="pre">ARUN_MAX_TURN_S</span></code> is fenced the same way. With <code class="docutils literal notranslate"><span class="pre">streams:</span> <span class="pre">false</span></code> this is the only limit.</p></li>
+<li><p>A lease whose task is gone inside a live runtime is ended as <code class="docutils literal notranslate"><span class="pre">infra</span></code> on the next poll.</p></li>
+<li><p>A lease whose runtime died is ended by another runtime after <code class="docutils literal notranslate"><span class="pre">ARUN_ORPHAN_S</span></code>.</p></li>
+</ol>
+<p>What the gateway refused on a turn decides how an attempt that ends in error is recorded. The count comes from the turn’s <code class="docutils literal notranslate"><span class="pre">rt.call</span></code> rows with status 402 and a <code class="docutils literal notranslate"><span class="pre">note</span></code>:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>refusals on the turn</p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">stop_reason</span></code></p></th>
+<th class="head"><p>error text ends</p></th>
+<th class="head"><p>counts toward <code class="docutils literal notranslate"><span class="pre">ARUN_MAX_ATTEMPTS</span></code></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>at least one <code class="docutils literal notranslate"><span class="pre">turn_cap</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">budget</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">;</span> <span class="pre">the</span> <span class="pre">gateway</span> <span class="pre">refused</span> <span class="pre">&lt;n&gt;</span> <span class="pre">call(s):</span> <span class="pre">turn</span> <span class="pre">token</span> <span class="pre">cap</span></code></p></td>
+<td><p>yes</p></td>
+</tr>
+<tr class="row-odd"><td><p>else at least one <code class="docutils literal notranslate"><span class="pre">daily_cap</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">held</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">;</span> <span class="pre">the</span> <span class="pre">gateway</span> <span class="pre">refused</span> <span class="pre">&lt;n&gt;</span> <span class="pre">call(s):</span> <span class="pre">the</span> <span class="pre">credential's</span> <span class="pre">daily</span> <span class="pre">cap;</span> <span class="pre">the</span> <span class="pre">mail</span> <span class="pre">waits</span></code></p></td>
+<td><p>no</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A <code class="docutils literal notranslate"><span class="pre">held</span></code> turn is not claimed again for 10 minutes. The mail stays pending and is retried after the pause, so a credential’s bad day does not quarantine healthy mail.</p>
+<p>The heartbeat also fences a turn as <code class="docutils literal notranslate"><span class="pre">budget</span></code> when the usage the harness streams, or the gateway-attributed <code class="docutils literal notranslate"><span class="pre">rt.turn.spent</span></code>, is over <code class="docutils literal notranslate"><span class="pre">turn_token_cap</span></code>. The first is checked every 250 ms, the second on each database beat. The error then starts <code class="docutils literal notranslate"><span class="pre">budget;</span> <span class="pre">cancel</span> <span class="pre">acknowledged</span></code> or <code class="docutils literal notranslate"><span class="pre">budget;</span> <span class="pre">cancel</span> <span class="pre">not</span> <span class="pre">acknowledged:</span> <span class="pre">harness</span> <span class="pre">killed</span></code>.</p>
+<p>If no runtime is running to do any of that, end the lease by hand:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">UPDATE</span><span class="w"> </span><span class="n">rt</span><span class="p">.</span><span class="n">turn</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">ended_at</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">now</span><span class="p">(),</span><span class="w"> </span><span class="n">stop_reason</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'infra'</span><span class="p">,</span><span class="w"> </span><span class="n">error</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'ended by operator'</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">12</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">ended_at</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NULL</span><span class="p">;</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">infra</span></code> is the reason the runtime uses for faults that are not the message’s. It does not count toward <code class="docutils literal notranslate"><span class="pre">ARUN_MAX_ATTEMPTS</span></code>; <code class="docutils literal notranslate"><span class="pre">expired</span></code>, <code class="docutils literal notranslate"><span class="pre">error</span></code>, <code class="docutils literal notranslate"><span class="pre">timeout</span></code> and <code class="docutils literal notranslate"><span class="pre">budget</span></code> do. <code class="docutils literal notranslate"><span class="pre">held</span></code> counts toward neither. <code class="docutils literal notranslate"><span class="pre">infra</span></code> ends have a limit of their own: a span with <code class="docutils literal notranslate"><span class="pre">3</span> <span class="pre">×</span> <span class="pre">ARUN_MAX_ATTEMPTS</span></code> of them is quarantined, so a span that fails the same infrastructure way every 30 seconds is given up. The agent is not claimed again for 30 seconds after an <code class="docutils literal notranslate"><span class="pre">infra</span></code> end. If the owner is alive, its next heartbeat finds the row ended, cancels the prompt and writes nothing more to the turn. The mail stays pending and the agent wakes on it.</p>
+<p>No command re-queues a quarantined span (not built). Setting its messages back to <code class="docutils literal notranslate"><span class="pre">pending</span></code> does not help: the failed attempts still count against the span, and it is quarantined again at once. Send a new message instead. It starts a new span.</p>
+</section>
+</section>
+<section id="tests">
+<h2>Tests<a class="headerlink" href="#tests" title="Link to this heading">¶</a></h2>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>command</p></th>
+<th class="head"><p>what it runs</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">cargo</span> <span class="pre">test</span></code></p></td>
+<td><p>Unit tests inside <code class="docutils literal notranslate"><span class="pre">src/</span></code>: tool lists per principal, server URL checks, <code class="docutils literal notranslate"><span class="pre">mcp_servers</span></code> construction, the ACP permission policy, model-option matching, update routing, and the gateway’s usage parsing, path allowlist, model forcing, <code class="docutils literal notranslate"><span class="pre">max_tokens</span></code> rewrite and stream-usage injection. No database needed.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_TEST_DSN=postgresql://user&#64;127.0.0.1/db</span> <span class="pre">cargo</span> <span class="pre">test</span> <span class="pre">--test</span> <span class="pre">gateway</span></code></p></td>
+<td><p>The gateway test, <code class="docutils literal notranslate"><span class="pre">tests/gateway.rs</span></code>, against a real Postgres and a fake provider, so it spends nothing. Without <code class="docutils literal notranslate"><span class="pre">ARUN_TEST_DSN</span></code> it prints <code class="docutils literal notranslate"><span class="pre">ARUN_TEST_DSN</span> <span class="pre">not</span> <span class="pre">set:</span> <span class="pre">gateway</span> <span class="pre">test</span> <span class="pre">skipped</span></code> and passes.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ARUN_TEST_DSN=postgresql://user&#64;127.0.0.1/db</span> <span class="pre">cargo</span> <span class="pre">test</span> <span class="pre">--test</span> <span class="pre">hub</span></code></p></td>
+<td><p>The contract test, <code class="docutils literal notranslate"><span class="pre">tests/hub.rs</span></code>, against a real Postgres. Without <code class="docutils literal notranslate"><span class="pre">ARUN_TEST_DSN</span></code> it prints <code class="docutils literal notranslate"><span class="pre">ARUN_TEST_DSN</span> <span class="pre">not</span> <span class="pre">set:</span> <span class="pre">hub</span> <span class="pre">contract</span> <span class="pre">test</span> <span class="pre">skipped</span></code> and passes.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The contract test applies the schema, creates a random tenant, starts a hub on an ephemeral port and drives it over HTTP. It covers: the 401 rules (no token, bad token); four tools for a client (<code class="docutils literal notranslate"><span class="pre">send</span></code>, <code class="docutils literal notranslate"><span class="pre">receive</span></code>, <code class="docutils literal notranslate"><span class="pre">credential</span></code>, <code class="docutils literal notranslate"><span class="pre">agent</span></code>) and one for an agent session; <code class="docutils literal notranslate"><span class="pre">agent</span></code> create, update and retire; <code class="docutils literal notranslate"><span class="pre">servers</span></code> checks and header redaction; name ownership between clients and agents; idempotent <code class="docutils literal notranslate"><span class="pre">send</span></code> with <code class="docutils literal notranslate"><span class="pre">key</span></code>; <code class="docutils literal notranslate"><span class="pre">reply_to</span></code> checks; at-least-once <code class="docutils literal notranslate"><span class="pre">receive</span></code> acked by <code class="docutils literal notranslate"><span class="pre">after</span></code>; the agent session <code class="docutils literal notranslate"><span class="pre">send</span></code> fenced to a live turn and written to <code class="docutils literal notranslate"><span class="pre">rt.sent</span></code>; the resources for agent, turns (paged) and turn; tenant isolation; the <code class="docutils literal notranslate"><span class="pre">credential</span></code> tool (write-only, owned by the storing client, refused for a non-http URL or a private host); binding a credential to an agent (own: yes; another client’s: no; an operator’s: only if shared); and the operator-made agent rule. It deletes its rows at the end.</p>
+<p>The gateway test applies the schema, makes a random tenant, and drives the gateway against a fake provider. It covers: 401 for a missing, unknown or revoked token; 404 for a path off the allowlist and for traversal; embeddings recorded with real usage and <code class="docutils literal notranslate"><span class="pre">estimated</span> <span class="pre">=</span> <span class="pre">false</span></code>; the real key reaching the provider in place of the token; the model forced to the token’s; attribution to one live turn and the turn’s <code class="docutils literal notranslate"><span class="pre">spent</span></code>; streaming usage read from the final chunk; 402 on the turn cap (the refused call recorded, adding nothing to <code class="docutils literal notranslate"><span class="pre">spent</span></code>); 402 on the daily cap; and <code class="docutils literal notranslate"><span class="pre">shared</span></code> attribution with no <code class="docutils literal notranslate"><span class="pre">turn_id</span></code> when two turns share a process. It deletes its rows at the end.</p>
+<p>The lab scripts run the real thing and need <code class="docutils literal notranslate"><span class="pre">psql</span></code>, <code class="docutils literal notranslate"><span class="pre">curl</span></code>, <code class="docutils literal notranslate"><span class="pre">jq</span></code> and a model key (the gateway scripts need the key only to store it once as a credential). They use hub address <code class="docutils literal notranslate"><span class="pre">127.0.0.1:8471</span></code>, a lab database named by <code class="docutils literal notranslate"><span class="pre">ARUN_DSN</span></code> (or <code class="docutils literal notranslate"><span class="pre">lab/.env</span></code>), and a <code class="docutils literal notranslate"><span class="pre">lab/harnesses.json</span></code> you write from the example.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>script</p></th>
+<th class="head"><p>what it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lab/client_e2e.sh</span></code></p></td>
+<td><p>A client’s whole day over MCP alone: token, <code class="docutils literal notranslate"><span class="pre">agent</span></code>, <code class="docutils literal notranslate"><span class="pre">send</span></code> with a key (a repeat returns the same id), <code class="docutils literal notranslate"><span class="pre">receive</span></code>, <code class="docutils literal notranslate"><span class="pre">reply_to</span></code>, ack by <code class="docutils literal notranslate"><span class="pre">after</span></code>, then the turns and a turn as resources.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">lab/kill_test.sh</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">kill</span> <span class="pre">-9</span></code> of the runtime in a live turn. Prints a verdict for PDEATHSIG (harnesses die with the runtime), ORPHAN (the lease ends by owner staleness), RETRY (the span re-runs) and ONCE (one reply row). It also shows the known loss: after a kill between a receipt and an answer, the answer is lost. That case is not detectable today.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lab/gateway_test.sh</span></code></p></td>
+<td><p>The gateway on real harnesses. Stores the key from <code class="docutils literal notranslate"><span class="pre">OPENAI_API_KEY</span></code> as a shared credential, then starts the runtime with <code class="docutils literal notranslate"><span class="pre">ARUN_GATEWAY</span></code> and no provider key in its environment. Arm A: opencode answers, its calls are <code class="docutils literal notranslate"><span class="pre">rt.call</span></code> rows attributed to the turn, and its process environment holds the gateway token and no key. Arm B: the same for codex. Arm C: <code class="docutils literal notranslate"><span class="pre">turn_token_cap</span></code> 1500 on a task needing several calls; the gateway answers 402 and the turn ends <code class="docutils literal notranslate"><span class="pre">budget</span></code>. Arm D: a client MCP server attached by <code class="docutils literal notranslate"><span class="pre">agent(servers=...)</span></code>, which you run yourself on the address the script names. The script prints each arm’s rows and counts; it does not assert them. It needs <code class="docutils literal notranslate"><span class="pre">lab/harnesses.json</span></code> with <code class="docutils literal notranslate"><span class="pre">gateway</span></code> mappings.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">lab/proc_sweep_test.sh</span></code></p></td>
+<td><p>A dead runtime’s idle harness process. A turn ends and the codex process stays warm. The runtime is killed with SIGKILL, which takes the wrapper and leaves the binary alive. A successor starts, and within the orphan window the group is gone, its gateway token is revoked and no <code class="docutils literal notranslate"><span class="pre">rt.proc</span></code> row remains for the dead owner. It prints SWEPT or STILL ALIVE. It uses a credential named <code class="docutils literal notranslate"><span class="pre">openai</span></code> that is already stored.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lab/quarantine_test.sh</span></code></p></td>
+<td><p>A poison span, run with a short lease and ceiling and a command that outlives both: three <code class="docutils literal notranslate"><span class="pre">expired</span></code> attempts, then <code class="docutils literal notranslate"><span class="pre">quarantined</span></code>, the message marked <code class="docutils literal notranslate"><span class="pre">delivery.quarantined</span></code>, and a message from <code class="docutils literal notranslate"><span class="pre">arun</span></code> to the sender.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="ci">
+<h2>CI<a class="headerlink" href="#ci" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">.github/workflows/ci.yml</span></code> runs on every push and pull request. It starts a <code class="docutils literal notranslate"><span class="pre">postgres:17</span></code> service, then runs <code class="docutils literal notranslate"><span class="pre">cargo</span> <span class="pre">build</span> <span class="pre">--release</span> <span class="pre">--locked</span></code> and <code class="docutils literal notranslate"><span class="pre">cargo</span> <span class="pre">test</span> <span class="pre">--locked</span></code> with <code class="docutils literal notranslate"><span class="pre">ARUN_TEST_DSN</span></code> pointing at the service. So CI runs the contract test. It does not run the lab scripts, which need a harness and a model key.</p>
+</section>
+<section id="deployment">
+<h2>Deployment<a class="headerlink" href="#deployment" title="Link to this heading">¶</a></h2>
+<p>The supported shape is one VM: one Postgres, one or more <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">run</span></code> processes, the harness binaries they need.</p>
+<p>A systemd unit sketch:</p>
+<div class="highlight-ini notranslate"><div class="highlight"><pre><span></span><span class="k">[Unit]</span>
+<span class="na">Description</span><span class="o">=</span><span class="s">arun</span>
+<span class="na">After</span><span class="o">=</span><span class="s">network-online.target postgresql.service</span>
+
+<span class="k">[Service]</span>
+<span class="na">User</span><span class="o">=</span><span class="s">arun</span>
+<span class="na">WorkingDirectory</span><span class="o">=</span><span class="s">/var/lib/arun</span>
+<span class="na">EnvironmentFile</span><span class="o">=</span><span class="s">/etc/arun/arun.env</span>
+<span class="na">ExecStart</span><span class="o">=</span><span class="s">/usr/local/bin/arun run</span>
+<span class="na">Restart</span><span class="o">=</span><span class="s">always</span>
+<span class="na">RestartSec</span><span class="o">=</span><span class="s">2</span>
+
+<span class="k">[Install]</span>
+<span class="na">WantedBy</span><span class="o">=</span><span class="s">multi-user.target</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">/etc/arun/arun.env</span></code> holds <code class="docutils literal notranslate"><span class="pre">ARUN_DSN</span></code>, <code class="docutils literal notranslate"><span class="pre">ARUN_GATEWAY</span></code> if you run the gateway, and the model keys named in <code class="docutils literal notranslate"><span class="pre">pass</span></code> (agents with a <code class="docutils literal notranslate"><span class="pre">credential</span></code> need none of those keys in this file; their keys are in <code class="docutils literal notranslate"><span class="pre">rt.credential</span></code>). Set its mode to 0600. Run <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">migrate</span></code> before the first start and after each upgrade.</p>
+<p>Restart behaviour:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">arun</span></code> installs no signal handler, so <code class="docutils literal notranslate"><span class="pre">SIGTERM</span></code> ends it at once. Harnesses die with it (<code class="docutils literal notranslate"><span class="pre">PR_SET_PDEATHSIG</span></code>), and systemd’s default <code class="docutils literal notranslate"><span class="pre">KillMode=control-group</span></code> removes their children.</p></li>
+<li><p>A turn in flight at that moment stays a live lease. After <code class="docutils literal notranslate"><span class="pre">ARUN_ORPHAN_S</span></code> the next runtime ends it as <code class="docutils literal notranslate"><span class="pre">expired</span></code> and retries it. That is one failed attempt on the span. Restarting a busy runtime repeatedly can quarantine a span.</p></li>
+<li><p>If the database is down, <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">run</span></code> retries every two seconds.</p></li>
+</ul>
+<section id="exposing-the-hub">
+<h3>Exposing the hub<a class="headerlink" href="#exposing-the-hub" title="Link to this heading">¶</a></h3>
+<p>The hub speaks plain HTTP/1.1 on <code class="docutils literal notranslate"><span class="pre">ARUN_HUB</span></code>, bound to loopback by default. It has no TLS. It checks bearer tokens only. It sets no body size limit and no read timeout. Do not bind it to a public address.</p>
+<p>For a public tenant, put a reverse proxy in front:</p>
+<ul class="simple">
+<li><p>Terminate TLS at the proxy. Forward <code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/mcp</span></code> to the hub. The hub answers <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/mcp</span></code> with 405 and any other path with 404.</p></li>
+<li><p>Pass the <code class="docutils literal notranslate"><span class="pre">Authorization</span></code> header through unchanged. The hub does the authentication; the proxy must not strip or replace the header.</p></li>
+<li><p>Limit request body size and set read and idle timeouts at the proxy.</p></li>
+<li><p>Rate-limit per client address at the proxy. The runtime has no rate limit and no admission control (not built).</p></li>
+<li><p>Leave <code class="docutils literal notranslate"><span class="pre">ARUN_ALLOW_PRIVATE_SERVERS</span></code> unset. A client’s <code class="docutils literal notranslate"><span class="pre">servers</span></code> entries are fetched by the harness, and the private-host check is what keeps a tenant from pointing a harness at your internal network.</p></li>
+<li><p>Keep <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">hub</span></code> and <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">run</span></code> in the same trust zone as Postgres, and Postgres off the public network.</p></li>
+</ul>
+</section>
+</section>
+<section id="the-other-tables">
+<h2>The other tables<a class="headerlink" href="#the-other-tables" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">rt.client</span></code>, <code class="docutils literal notranslate"><span class="pre">rt.client_name</span></code>, <code class="docutils literal notranslate"><span class="pre">rt.runtime</span></code>, <code class="docutils literal notranslate"><span class="pre">rt.credential</span></code>, <code class="docutils literal notranslate"><span class="pre">rt.gateway_token</span></code>, <code class="docutils literal notranslate"><span class="pre">rt.call</span></code> and <code class="docutils literal notranslate"><span class="pre">rt.proc</span></code> are the runtime’s own bookkeeping. Clients never read them directly.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Table</p></th>
+<th class="head"><p>Columns</p></th>
+<th class="head"><p>Role</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">rt.client</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">tenant</span></code>, <code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">token</span></code> (unique), <code class="docutils literal notranslate"><span class="pre">created_at</span></code>; key <code class="docutils literal notranslate"><span class="pre">(tenant,</span> <span class="pre">name)</span></code></p></td>
+<td><p>One row per client. <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">client</span></code> writes it. The token is stored in clear.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">rt.client_name</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">tenant</span></code>, <code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">client</span></code>; key <code class="docutils literal notranslate"><span class="pre">(tenant,</span> <span class="pre">name)</span></code></p></td>
+<td><p>The names a client speaks for and receives as. Claimed on a client’s first <code class="docutils literal notranslate"><span class="pre">send</span></code> from the name, or by <code class="docutils literal notranslate"><span class="pre">agent</span></code> with <code class="docutils literal notranslate"><span class="pre">retire</span></code>. Moves to <code class="docutils literal notranslate"><span class="pre">rt.agent</span></code> when the client registers an agent under that name.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">rt.runtime</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">id</span></code>, <code class="docutils literal notranslate"><span class="pre">started_at</span></code>, <code class="docutils literal notranslate"><span class="pre">heartbeat_at</span></code></p></td>
+<td><p>One row per <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">run</span></code> instance. A lease whose owner has no fresh heartbeat here is an orphan. See <a class="reference internal" href="lifecycle.html"><span class="doc">Turn lifecycle</span></a>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">rt.credential</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">tenant</span></code>, <code class="docutils literal notranslate"><span class="pre">name</span></code>, <code class="docutils literal notranslate"><span class="pre">base_url</span></code>, <code class="docutils literal notranslate"><span class="pre">secret</span></code>, <code class="docutils literal notranslate"><span class="pre">daily_token_cap</span></code>, <code class="docutils literal notranslate"><span class="pre">client</span></code>, <code class="docutils literal notranslate"><span class="pre">shared</span></code>, <code class="docutils literal notranslate"><span class="pre">created_at</span></code>; key <code class="docutils literal notranslate"><span class="pre">(tenant,</span> <span class="pre">name)</span></code></p></td>
+<td><p>A model provider key. <code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">credential</span></code> or a client’s <code class="docutils literal notranslate"><span class="pre">credential</span></code> tool writes it. <code class="docutils literal notranslate"><span class="pre">client</span></code> is NULL for an operator’s; <code class="docutils literal notranslate"><span class="pre">shared</span></code> (default false) lets every client of the tenant bind it. <code class="docutils literal notranslate"><span class="pre">secret</span></code> is stored in clear.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">rt.gateway_token</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">token</span></code> (key), <code class="docutils literal notranslate"><span class="pre">tenant</span></code>, <code class="docutils literal notranslate"><span class="pre">pool</span></code>, <code class="docutils literal notranslate"><span class="pre">harness</span></code>, <code class="docutils literal notranslate"><span class="pre">model</span></code>, <code class="docutils literal notranslate"><span class="pre">credential</span></code>, <code class="docutils literal notranslate"><span class="pre">pgid</span></code>, <code class="docutils literal notranslate"><span class="pre">owner</span></code>, <code class="docutils literal notranslate"><span class="pre">created_at</span></code>, <code class="docutils literal notranslate"><span class="pre">revoked_at</span></code></p></td>
+<td><p>The token one gateway-mode harness process presents to the gateway. <code class="docutils literal notranslate"><span class="pre">pgid</span></code> ties it to the live turns that process serves; <code class="docutils literal notranslate"><span class="pre">owner</span></code> is the runtime that minted it. A row with <code class="docutils literal notranslate"><span class="pre">revoked_at</span></code> set is refused.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">rt.call</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">id</span></code>, <code class="docutils literal notranslate"><span class="pre">tenant</span></code>, <code class="docutils literal notranslate"><span class="pre">pool</span></code>, <code class="docutils literal notranslate"><span class="pre">harness</span></code>, <code class="docutils literal notranslate"><span class="pre">model</span></code>, <code class="docutils literal notranslate"><span class="pre">credential</span></code>, <code class="docutils literal notranslate"><span class="pre">turn_id</span></code>, <code class="docutils literal notranslate"><span class="pre">shared</span></code>, <code class="docutils literal notranslate"><span class="pre">path</span></code>, <code class="docutils literal notranslate"><span class="pre">status</span></code>, <code class="docutils literal notranslate"><span class="pre">tokens_in</span></code>, <code class="docutils literal notranslate"><span class="pre">tokens_out</span></code>, <code class="docutils literal notranslate"><span class="pre">estimated</span></code>, <code class="docutils literal notranslate"><span class="pre">at</span></code>, <code class="docutils literal notranslate"><span class="pre">note</span></code>, <code class="docutils literal notranslate"><span class="pre">pgid</span></code></p></td>
+<td><p>One row per call through the gateway, including a refused one (status 402, <code class="docutils literal notranslate"><span class="pre">note</span></code> = <code class="docutils literal notranslate"><span class="pre">turn_cap</span></code> or <code class="docutils literal notranslate"><span class="pre">daily_cap</span></code>). <code class="docutils literal notranslate"><span class="pre">pgid</span></code> is the calling process; a <code class="docutils literal notranslate"><span class="pre">shared</span></code> call counts as seen by the bypass detector only for a turn of that process. The daily cap sums this table.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">rt.proc</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">owner</span></code>, <code class="docutils literal notranslate"><span class="pre">pgid</span></code>, <code class="docutils literal notranslate"><span class="pre">starttime</span></code>, <code class="docutils literal notranslate"><span class="pre">tenant</span></code>, <code class="docutils literal notranslate"><span class="pre">pool</span></code>, <code class="docutils literal notranslate"><span class="pre">harness</span></code>, <code class="docutils literal notranslate"><span class="pre">model</span></code>, <code class="docutils literal notranslate"><span class="pre">token</span></code>, <code class="docutils literal notranslate"><span class="pre">started_at</span></code>; key <code class="docutils literal notranslate"><span class="pre">(owner,</span> <span class="pre">pgid)</span></code></p></td>
+<td><p>Every harness process a runtime spawned. The owner deletes the row when it drops the process. A live runtime kills the groups of a dead one by this table and revokes their tokens.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">rt.agent</span></code> has a unique index on <code class="docutils literal notranslate"><span class="pre">token</span></code> (<code class="docutils literal notranslate"><span class="pre">rt_agent_token</span></code>), and <code class="docutils literal notranslate"><span class="pre">rt.turn</span></code> has an index on <code class="docutils literal notranslate"><span class="pre">(tenant,</span> <span class="pre">agent,</span> <span class="pre">from_msg_id)</span></code> (<code class="docutils literal notranslate"><span class="pre">rt_turn_span</span></code>) that serves the attempt count. <code class="docutils literal notranslate"><span class="pre">rt.call</span></code> has indexes on <code class="docutils literal notranslate"><span class="pre">(tenant,</span> <span class="pre">credential,</span> <span class="pre">at)</span></code> (<code class="docutils literal notranslate"><span class="pre">rt_call_day</span></code>, for the daily cap) and on <code class="docutils literal notranslate"><span class="pre">turn_id</span></code> (<code class="docutils literal notranslate"><span class="pre">rt_call_turn</span></code>). <code class="docutils literal notranslate"><span class="pre">rt.turn.spent</span></code> is the running input plus output tokens of a live turn as the gateway saw them; the heartbeat reads it against <code class="docutils literal notranslate"><span class="pre">turn_token_cap</span></code>.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="gateway.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">The model gateway</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="agents.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">Agents</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, agents-runtime contributors
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">Operations</a><ul>
+<li><a class="reference internal" href="#build">Build</a></li>
+<li><a class="reference internal" href="#commands">Commands</a><ul>
+<li><a class="reference internal" href="#client-tokens">Client tokens</a></li>
+<li><a class="reference internal" href="#credentials">Credentials</a></li>
+<li><a class="reference internal" href="#the-gateway">The gateway</a></li>
+<li><a class="reference internal" href="#arun-hub-on-its-own"><code class="docutils literal notranslate"><span class="pre">arun</span> <span class="pre">hub</span></code> on its own</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#environment">Environment</a><ul>
+<li><a class="reference internal" href="#password-less-dsn">Password-less DSN</a></li>
+<li><a class="reference internal" href="#connections">Connections</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#harnesses-json">harnesses.json</a><ul>
+<li><a class="reference internal" href="#gateway-mode">Gateway mode</a></li>
+<li><a class="reference internal" href="#model-keys">Model keys</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#several-runtimes-on-one-database">Several runtimes on one database</a></li>
+<li><a class="reference internal" href="#logs">Logs</a></li>
+<li><a class="reference internal" href="#operator-sql">Operator SQL</a><ul>
+<li><a class="reference internal" href="#create-an-agent-as-the-operator">Create an agent as the operator</a></li>
+<li><a class="reference internal" href="#give-a-credential-to-a-client-or-share-it">Give a credential to a client, or share it</a></li>
+<li><a class="reference internal" href="#read-the-gateway-s-record">Read the gateway’s record</a></li>
+<li><a class="reference internal" href="#inspect-turns">Inspect turns</a></li>
+<li><a class="reference internal" href="#ending-a-stuck-lease">Ending a stuck lease</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#tests">Tests</a></li>
+<li><a class="reference internal" href="#ci">CI</a></li>
+<li><a class="reference internal" href="#deployment">Deployment</a><ul>
+<li><a class="reference internal" href="#exposing-the-hub">Exposing the hub</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#the-other-tables">The other tables</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div><script src="_static/documentation_options.js?v=56dcb7b8"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/scripts/furo.js?v=46bd48cc"></script>
+    </body>
+</html>
