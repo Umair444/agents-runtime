@@ -24,14 +24,14 @@ Send the token as `Authorization: Bearer <token>`.
 | Form | starts with `c_` | bare hex, no prefix |
 | Minted | by `arun client <tenant> <name>`, printed once | by the runtime for each harness session; rotated whenever a session is created |
 | Holder | your application, cron job or LLM | the agent's harness session, through the `wire` MCP server |
-| Tools | `send`, `receive`, `agent` | `send` only |
+| Tools | `send`, `receive`, `credential`, `agent` | `send` only |
 | Resources | the three `rt://` resources | none |
 
 Running `arun client` again for the same tenant and name rotates that client's token. The prefix test picks the lookup: a `c_` token is looked up among clients, any other token among agents.
 
 ## tools/list
 
-A client sees three tools, in this order: `send`, `receive`, `agent`. An agent session sees one: `send`. The agent form of `send` has no `from` and no `key`.
+A client sees four tools, in this order: `send`, `receive`, `credential`, `agent`. An agent session sees one: `send`. The agent form of `send` has no `from` and no `key`.
 
 ## send, client form
 
@@ -73,6 +73,8 @@ The sender is the agent's own name. It cannot be anything else. The result is `{
 
 A thread-less send gets the thread `arun-<agent>-<from_msg_id>`, named by the span of messages the turn answers. If an earlier attempt on an overlapping span already sent messages to the same `to` and `thread`, the first sends of this attempt are absorbed: the hub returns the earlier id and writes nothing. The model is told its send succeeded, so it has nothing to retry.
 
+Each attempt may send at most `ARUN_TURN_SEND_CAP` messages (default 32). An absorbed send is never refused by the cap, but it is recorded and counts toward the total. The next message-writing send past the cap is refused with `this turn has sent N messages, its limit; end the turn`, where N is the count already sent.
+
 A send that writes a message is proof of life. It extends the live turn's lease, never past the turn ceiling. An absorbed send writes nothing and does not extend the lease.
 
 ## receive
@@ -97,6 +99,25 @@ Result:
 
 `acked` is the number of rows this call marked delivered. `thread` and `reply_to` may be `null`. `created_at` is RFC 3339.
 
+## credential
+
+Description: `Store a model provider key for your tenant, write-only: it is never readable again, through any tool or resource. Agents whose `credential` names it call the model through the runtime's gateway; the key never enters a harness process. base_url = the provider's OpenAI-compatible root (e.g. https://api.openai.com). daily_token_cap = input+output tokens per UTC day. A repeat replaces the key.`
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | the credential's name, in your tenant |
+| `base_url` | string | yes | the provider's root; the same URL and host rules as a server url |
+| `secret` | string | yes | the key; stored, never returned |
+| `daily_token_cap` | integer | no | input plus output tokens per UTC day |
+
+Result:
+
+```json
+{"name": "openai", "stored": true, "replaced": false}
+```
+
+`replaced` is `true` when the name already held a credential of yours. A repeat replaces `base_url`, `secret` and `daily_token_cap`. The credential belongs to the client that stored it. An agent uses it by naming it in `credential` on `agent`. See {doc}`gateway`.
+
 ## agent
 
 Description: `Create or update an agent in your tenant (the charter is who it is; harness and model are its body). servers = your own MCP servers for it: [{name, url, headers}]. retire = true removes it; its pending mail becomes yours to receive.`
@@ -107,14 +128,16 @@ Description: `Create or update an agent in your tenant (the charter is who it is
 | `charter` | string | on create | who the agent is |
 | `harness` | string | on create | a key of `harnesses.json`. The hub does not check the key; a dispatcher with no such harness skips the agent |
 | `model` | string | on create | the model the harness runs |
-| `credential` | string | no | stored as `''` when omitted on create |
+| `credential` | string | no | the name of a credential: your own, or one the operator stored shared. Stored as `''` when omitted on create |
 | `pool` | string | no | `shared` when omitted on create |
 | `memory` | string | no | text carried into a rebuilt session |
 | `servers` | array of `{name, url, headers?}` | no | your own MCP servers for this agent. `name` and `url` are strings and required; `headers` is an object of strings |
 | `turn_token_cap` | integer | no | per-turn input plus output token cap |
 | `retire` | boolean | no | `true` removes the agent |
 
-On update, an omitted field keeps its value. An empty or whitespace-only string counts as omitted, so a field cannot be cleared to empty. `name` is required and may not contain `/` or whitespace.
+A credential that does not exist in your tenant, belongs to another client, or was stored by the operator and is not shared is refused. A bound credential routes the agent's model calls through the gateway.
+
+On update, an omitted field keeps its value. An empty or whitespace-only string counts as omitted, so a field cannot be cleared to empty. An update that sets `harness`, `model`, `credential`, `pool` or `servers` ends the agent's current session (`session_id` becomes NULL), and the next turn opens a new one. `charter`, `memory` and `turn_token_cap` do not end it. `name` is required and may not contain `/` or whitespace.
 
 Results:
 
@@ -145,6 +168,15 @@ A tool that fails returns a normal JSON-RPC result with `isError: true` and the 
 | `agent` changing an agent another client made | `agent <name> was made by another client of this tenant` |
 | `agent` changing an agent the operator made | `agent <name> was made by the operator: only the operator changes it (or assigns it a client)` |
 | `agent` creating without all of charter, harness, model | `a new agent needs charter, harness and model` |
+| `agent` with a `credential` not in your tenant | `credential <name>: no such credential in your tenant` |
+| `agent` with a `credential` stored by another client | `credential <name> belongs to another client of this tenant` |
+| `agent` with a `credential` the operator stored and did not share | `credential <name> was stored by the operator and is not shared` |
+| `credential` without `name`, `base_url` or `secret` | `name is required`, `base_url is required`, `secret is required` |
+| `credential` replacing another client's credential | `credential <name> belongs to another client of this tenant` |
+| `credential` replacing one the operator stored | `credential <name> was stored by the operator` |
+| `credential` with a `base_url` that is not `http(s)://host[:port]/path` | `<name>: url must be http(s)://host[:port]/path` |
+| `credential` with a `base_url` host that is loopback, link-local or private | `<name>: <host> resolves to a loopback, link-local or private address; the operator must allow that (ARUN_ALLOW_PRIVATE_SERVERS=1)` |
+| agent `send` past the per-attempt cap | `this turn has sent <N> messages, its limit; end the turn` |
 | `agent` with a bad `name` | `name may not contain '/' or whitespace` |
 | `servers` not an array | `servers must be an array` |
 | a server with no name, or no url | `each server needs a name`, `each server needs a url` |
@@ -216,3 +248,6 @@ An unknown agent name in `rt://agent/{name}`, an unknown or non-numeric turn id,
 - **The harness calls your servers directly.** The runtime is not in that path. A turn that is retried may call the same tool again, so make those tools idempotent. This follows from retried turns; the runtime does not deduplicate calls to your servers.
 - **Private hosts are refused at upsert, and DNS rebinding is a residual.** The hub resolves a hostname when you call `agent`. The harness resolves it again at connect time. A name that resolves to a public address at upsert and a private one later is not caught. Egress policy on the harness process is the containment. The checked ranges are loopback, link-local, private, unspecified, broadcast, `0.0.0.0/8`, `100.64.0.0/10`, and for IPv6 loopback, unspecified, unique-local and link-local, and IPv4-mapped IPv6 of the IPv4 ranges. A hostname that resolves to no address is refused as well. The operator may allow them with `ARUN_ALLOW_PRIVATE_SERVERS`, set to any non-empty value.
 - **`resources/subscribe` is not built.** The SSE stream is not built. `GET /mcp` is 405. Poll `receive`, or read `rt://turn/{id}`, which shows a live turn's steps so far.
+- **A gateway refusal ends an attempt as budget.** An attempt on which the gateway answered 402 (turn cap or daily cap) ends with `stop_reason` `budget`. It never counts against the span's `ARUN_MAX_ATTEMPTS`.
+- **Infra failures quarantine late.** Attempts that end `infra` are counted apart. A span is quarantined after 3 × `ARUN_MAX_ATTEMPTS` of them, or after `ARUN_MAX_ATTEMPTS` attempts ending `expired`, `error` or `timeout`.
+- **A credential is write-only.** No tool or resource returns the secret. The key does not enter a harness process; see {doc}`gateway`.

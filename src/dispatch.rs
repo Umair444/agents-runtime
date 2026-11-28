@@ -203,13 +203,14 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
             continue;
         }
         // attempts are keyed on the span's START: the oldest pending id holds still while attempts fail (review Q1)
-        // attempts on this span: a model/harness failure counts once; an `infra` failure (ours, or a provider error the
-        // harness surfaced as one) counts a third, so a span that fails the same way every 30 s is still given up, at
-        // 3 × max_attempts, instead of being retried forever (the proof run that found this retried 8 times)
+        // attempts on this span: a model/harness failure counts once, and so does a budget stop (measured: a span
+        // retried after a budget stop burns up to the cap again on every retry, so it must end in quarantine and the
+        // sender told); an `infra` failure (ours, or a provider error the harness surfaced as one) counts a third, so
+        // a span that fails the same way every 30 s is still given up, at 3 × max_attempts (the proof run retried 8 times)
         let (attempts, infra): (i64, i64) = {
             let r = tx
                 .query_one(
-                    "SELECT count(*) FILTER (WHERE stop_reason IN ('expired','error','timeout')), count(*) FILTER (WHERE stop_reason = 'infra') \
+                    "SELECT count(*) FILTER (WHERE stop_reason IN ('expired','error','timeout','budget')), count(*) FILTER (WHERE stop_reason = 'infra') \
                      FROM rt.turn WHERE tenant = $1 AND agent = $2 AND from_msg_id = $3",
                     &[&tenant, &agent, &lo],
                 )
@@ -479,7 +480,7 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim) -> Result<TurnOk, (&
             hb.abort();
             collector.abort();
             let why = why.unwrap_or("fenced");
-            let reason = if why == "budget" { "budget" } else { "expired" };   // 'budget' is never an attempt
+            let reason = if why == "budget" { "budget" } else { "expired" };   // both count as attempts on the span
             return Err((reason, format!("{why}; cancel {}", if acked { "acknowledged" } else { "not acknowledged: harness killed" })));
         }
     };

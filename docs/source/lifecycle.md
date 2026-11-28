@@ -51,7 +51,12 @@ One transaction runs this query:
 4. Keep agents with no `rt.turn` row where `stop_reason = 'infra'` and `ended_at` is within the last 30 seconds.
 5. `ORDER BY lo` (the oldest pending message first), `LIMIT` the free slots, `FOR UPDATE OF a SKIP LOCKED`.
 
-For each row the dispatcher checks that the agent's harness is configured. If not, it logs a line and skips the agent. It then counts attempts, and either quarantines the span or inserts an `rt.turn` row and starts the turn.
+For each row the dispatcher checks that this runtime can serve the agent. Two cases are skipped, and the mail waits:
+
+- The agent's harness is not configured here. Another runtime that shares the database may have it.
+- The agent has a credential, but this runtime has no gateway or the harness has no gateway mapping (see {doc}`gateway`).
+
+Each case is logged once per `(tenant, agent, harness)` for the first, and once per `(tenant, agent, harness, credential)` for the second, for the life of the runtime. It is not logged again on every poll. The dispatcher then counts attempts, and either quarantines the span or inserts an `rt.turn` row and starts the turn.
 
 ### The span
 
@@ -59,13 +64,22 @@ For each row the dispatcher checks that the agent's harness is configured. If no
 
 ### Attempts
 
-Attempts are counted per `(tenant, agent, from_msg_id)`: the number of earlier turns with the same span start and `stop_reason IN ('expired', 'error', 'timeout')`. The oldest pending id stays fixed while attempts fail, so the count keeps growing even when new mail widens `hi`. `infra` and `budget` never count.
+Failures are counted per `(tenant, agent, from_msg_id)` over the earlier turns with the same span start. The oldest pending id stays fixed while attempts fail, so the counts keep growing even when new mail widens `hi`.
+
+| `stop_reason` of the earlier turn | Weight |
+|---|---|
+| `expired`, `error`, `timeout`, `budget` | one attempt each |
+| `infra` | one third of an attempt: counted apart, and the span is given up at 3 × `ARUN_MAX_ATTEMPTS` of them |
+
+A budget stop counts as an attempt. A span retried after a budget stop would burn up to the cap again on every retry, so a capped span must end in quarantine.
+
+An attempt whose turn saw a 402 from the gateway (a row in `rt.call` for that turn with `status = 402`) ends as `budget`, whatever else went wrong. Its `error` text gets `; the gateway refused <n> call(s) with 402` appended. See {doc}`gateway`.
 
 ### Quarantine
 
-When the count reaches `ARUN_MAX_ATTEMPTS` (default 3), the dispatcher does not run the span again. In the same transaction it:
+When the attempt count reaches `ARUN_MAX_ATTEMPTS` (default 3), or the `infra` count reaches 3 × `ARUN_MAX_ATTEMPTS`, the dispatcher does not run the span again. In the same transaction it:
 
-- inserts a closed `rt.turn` row with `stop_reason = 'quarantined'` and `error = '<n> failed attempts on messages <lo>..<hi>'`;
+- inserts a closed `rt.turn` row with `stop_reason = 'quarantined'` and `error = '<n> failed attempts on messages <lo>..<hi>'`, where `<n>` is the attempts plus the `infra` count;
 - sets the pending rows in `lo..hi` to `status = 'delivered'` and merges `{"quarantined": <turn id>}` into `delivery`;
 - sends one message from `arun` to each sender of those rows (except `arun`), on thread `arun-quarantine-<agent>`, with `reply_to = lo`. The body begins `QUARANTINED:` and names the message ids.
 
@@ -88,13 +102,13 @@ A send through the hub also extends the lease, by the same formula, inside the s
 
 ### Fences
 
-The beat statement returns whether `lease_until` is already behind the clock. It ends the beat loop with one of three verdicts:
+The beat statement returns whether `lease_until` is already behind the clock, and the turn's `spent` (tokens the gateway attributed to the turn, 0 if none). It ends the beat loop with one of three verdicts:
 
 | Verdict | Cause |
 |---|---|
 | `ended elsewhere` | The update matched no live row. Something else ended the lease. |
 | `lease expired` | `lease_until < now()` after the beat. |
-| `budget` | Streamed usage (`input + output`) exceeded the agent's `turn_token_cap`. Checked every 250 ms. |
+| `budget` | Streamed usage (`input + output`) exceeded the agent's `turn_token_cap`, checked every 250 ms. Or the beat found `rt.turn.spent` above that cap: the gateway's count, checked on each DB beat. |
 
 A database error on a beat is not a fence. The next beat decides.
 
@@ -111,6 +125,8 @@ The prompt call also has a timeout of `ARUN_MAX_TURN_S + ARUN_LEASE_S`. If it fi
 Each runtime writes `rt.runtime.heartbeat_at` for its own `id` before its first tick, then every `ARUN_ORPHAN_S / 5` (`ARUN_ORPHAN_S` defaults to 15).
 
 **Orphan sweep.** Every tick, any runtime ends each open lease whose `owner` is another id and has no `rt.runtime` row with `heartbeat_at` newer than `ARUN_ORPHAN_S`. First it kills the harness process group recorded on the turn (`harness_pgid`). It does so when `/proc/<pgid>` is absent, or when the process start time still equals `harness_start`. Then it sets `ended_at`, `stop_reason = 'expired'`, `error = 'owner gone'`. That counts as an attempt.
+
+**Process sweep.** In the same tick, any runtime also reads `rt.proc`, which lists every harness process group a runtime spawned. For each row whose `owner` has no `rt.runtime` heartbeat newer than `ARUN_ORPHAN_S`, with a lease or without, it kills the group under the same `/proc` and start-time rule. It then sets `revoked_at` on that group's open rows in `rt.gateway_token` and deletes the `rt.proc` row. This reaches idle processes, which hold no lease. It also ends a gateway-mode process that would otherwise keep a live token.
 
 **Self-orphan sweep.** Each tick, a runtime compares its own open leases with the tasks it holds. A lease whose task is gone (a panic, or a close failure whose recovery update also failed) ends as `infra` with `error = 'task gone (self-orphan sweep)'`. `infra` is not the message's fault, so it is not an attempt. It does hold the agent off for 30 seconds.
 
@@ -130,11 +146,11 @@ The comment on `rt.turn.stop_reason` in `sql/rt.sql` lists nine values. The colu
 | `max_tokens` | The harness stopped at its token limit. | no (the span is delivered) |
 | `cancelled` | The harness answered the prompt as cancelled. | no (the span is delivered) |
 | `expired` | A fence other than budget, or an orphan sweep. | yes |
-| `budget` | The `turn_token_cap` fence. | no |
+| `budget` | The `turn_token_cap` fence, or a turn that saw a gateway 402. | yes |
 | `error` | Reserved in the schema. The dispatcher in this tree does not write it. | yes |
 | `timeout` | The backstop fired. | yes |
-| `infra` | A database, spawn or harness failure, or a self-orphan sweep. | no |
-| `quarantined` | The span reached `ARUN_MAX_ATTEMPTS` and was consumed unanswered. | not applicable |
+| `infra` | A database, spawn or harness failure, or a self-orphan sweep. | counted apart: 3 × `ARUN_MAX_ATTEMPTS` of them quarantine the span |
+| `quarantined` | The span reached `ARUN_MAX_ATTEMPTS` attempts, or 3 × `ARUN_MAX_ATTEMPTS` `infra` failures, and was consumed unanswered. | not applicable |
 
 The first three values are the `stopReason` the harness returned, stored as given. Any other `stopReason` a harness returns is stored as given too, and its span is delivered. A harness that returns none is stored as `unknown`.
 
@@ -174,6 +190,10 @@ The block is not an instruction. In the design bench, telling the model not to r
 
 The hub does not trust the model to read the block. For each `send`, it finds the messages that earlier attempts on an overlapping span sent to the same `(to, thread)`. The first n sends of the retry to that pair, where n is the number of earlier messages, are absorbed. The tool returns the earlier message id as if it were new. No new message row is written, and the lease is not extended. Send n+1 goes through. A send with no `thread` gets the thread `arun-<agent>-<from_msg_id>`, so retries of one span collide by construction.
 
+### The send cap
+
+The hub also cuts a send storm. Before it writes a message, it counts the rows in `rt.sent` for this turn attempt. If the count has reached `ARUN_TURN_SEND_CAP` (default 32), the send is refused with `this turn has sent <n> messages, its limit; end the turn`. The cap is per attempt: a retry is a new turn and starts at zero. An absorbed send is decided before the cap check, so the cap never refuses it, though it does add a row to `rt.sent` that later sends count.
+
 ## Guarantees and loss modes
 
 Guaranteed:
@@ -183,7 +203,7 @@ Guaranteed:
 - A span is marked delivered only by a close that still held the lease, or by quarantine.
 - A quarantined message carries `delivery.quarantined`, and its sender is told.
 - No duplicate reply per span by the belt: a retry's first n sends to a `(to, thread)` that earlier attempts already sent n times are absorbed. A retry that sends more than n times gets the extra sends through.
-- A runtime killed mid-turn leaves no harness prompt running. Its lease is ended by a live runtime's sweep once the dead runtime's heartbeat is older than `ARUN_ORPHAN_S`. The kill test measured 13 s and 15 s after the kill with `ARUN_ORPHAN_S=15`. If no runtime is live, nothing ends the lease. The self-orphan sweep covers a task that vanished inside a live runtime.
+- A runtime killed mid-turn leaves no harness prompt running. Its lease is ended, and its process groups are killed and their gateway tokens revoked, by a live runtime's sweep once the dead runtime's heartbeat is older than `ARUN_ORPHAN_S`. The kill test measured 13 s and 15 s after the kill with `ARUN_ORPHAN_S=15`. If no runtime is live, nothing ends the lease. The self-orphan sweep covers a task that vanished inside a live runtime.
 
 Loss modes, stated as limits:
 
@@ -193,4 +213,5 @@ Loss modes, stated as limits:
 - **A fact held only in a tool result** is lost when a session is rebuilt. Only the wire history is replayed.
 - **A looping harness** is stopped by the ceiling, or by `turn_token_cap`. The cap needs usage updates while the turn runs. A harness that reports usage once at the end of the turn does not trip it. Both harnesses measured in the design notes did this, so the cap did not fire in those runs.
 - **Quarantine consumes mail.** The agent never sees a quarantined span. Its senders get the alert message.
+- **Gateway budget stops are bounded by one call.** The gateway checks the cap before each call, so a turn can overshoot the cap by the size of one call.
 - **Process-group containment** is limited to processes that stay in the group.

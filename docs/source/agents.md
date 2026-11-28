@@ -32,10 +32,10 @@ CREATE TABLE rt.agent (
 | `memory` | Text, optional. Put into the prompt of a fresh session after the charter. |
 | `harness` | A key of `harnesses.json`. |
 | `model` | The model name passed to that harness. |
-| `credential` | Stored, default `''`. See below. |
+| `credential` | Default `''`. Names an `rt.credential` of the same tenant. A non-empty value puts the agent's process in gateway mode. See below. |
 | `pool` | Default `shared`. Harness processes are shared only within a pool. |
 | `token`, `session_id` | The hub bearer of the live session and that session's id. |
-| `turn_token_cap` | Per-turn cap on tokens, or NULL. |
+| `turn_token_cap` | Per-turn cap on input plus output tokens, or NULL. Enforced by the gateway and the heartbeat. |
 | `servers` | The client's own MCP servers for this agent. |
 | `client` | The client that created the agent. NULL means the operator made it. |
 | `created_at` | Creation time. |
@@ -52,7 +52,30 @@ Who writes `memory`: today only the client, through the `agent` tool, or the ope
 
 `pool` names a group of harness processes. The runtime keeps one harness process per tenant, pool, harness and model. Two agents with the same four values share one process, each with its own session and workspace. Agents in different pools never share a process. Give each sensitive agent its own pool.
 
-`credential` is stored on the row. The dispatcher does not read it. The harness process gets its secrets from the `pass` list of its entry in `harnesses.json`: runtime environment variables copied into the process at spawn. So the credential a harness holds is a property of the process, and the pool is what separates one agent's process from another's. Not built: selecting a credential per agent from `credential`.
+`credential` is empty or the name of a row in `rt.credential` (see {doc}`gateway`). The two cases:
+
+- Empty. The old path. The harness process gets its secrets from the `pass` list of its entry in `harnesses.json`: runtime environment variables copied in at spawn. The process holds the key.
+- Non-empty. Gateway mode. The key stays in `rt.credential`. The process gets no `pass` keys. It gets a gateway token (prefix `g_`, shape `g_…`) and an ephemeral home, both made when the process is spawned. The harness's `gateway` mapping points it at the gateway, and its `gateway_files` are written into the home with mode 0600. The token is recorded in `rt.gateway_token` with its owner and in `rt.proc`. When the process is dropped, the token is revoked, the `rt.proc` row is deleted and the home is removed.
+
+The process key is tenant, pool, harness, model and credential. Two agents share a process only if all five match. The credential is part of the key, so agents bound to different credentials never share a process, whatever their pool.
+
+An agent with a credential waits when its harness has no `gateway` mapping in `harnesses.json`, or when the runtime runs without `ARUN_GATEWAY`. Its mail stays `pending`. The dispatcher logs this once per agent, harness and credential, not once per poll:
+
+```text
+dispatch: <agent>: credential '<credential>' needs a gateway and a harness with a gateway mapping; its mail waits
+```
+
+The log line is kept in memory. A runtime restart logs it again.
+
+Binding rules, checked by the `agent` tool whenever it is given a `credential` (a refused call replies with `refused: ` before the text):
+
+| input | result |
+|---|---|
+| no such credential in the tenant | `credential <name>: no such credential in your tenant` |
+| credential stored by another client | `credential <name> belongs to another client of this tenant` |
+| credential stored by the operator and not shared | `credential <name> was stored by the operator and is not shared` |
+
+A client binds its own credentials. Any client of the tenant binds a credential the operator stored as `shared`. A client stores a credential with the `credential` tool, the operator with `arun credential`. The tool cannot set `credential` back to `''`: an empty or blank argument is treated as omitted. Use SQL. The binding is checked when the agent is created or updated, not when the dispatcher runs.
 
 ### token and session_id
 
@@ -68,11 +91,21 @@ An agent session sees one tool, `send`, and no resources. See {doc}`wire`.
 
 ### turn_token_cap
 
-`turn_token_cap` caps input plus output tokens of one turn. NULL means only the turn ceiling (`ARUN_MAX_TURN_S`, default 900 seconds) stops the turn. A check every 250 ms compares the tokens streamed so far with the cap. Past the cap the turn is fenced with `stop_reason = 'budget'`. It is not counted as a failed attempt.
+`turn_token_cap` caps input plus output tokens of one turn. NULL means only the turn ceiling (`ARUN_MAX_TURN_S`, default 900 seconds) stops the turn. Two checks enforce it. Past the cap, the turn ends with `stop_reason = 'budget'`. It is not counted as a failed attempt.
 
-:::{warning}
-The cap does not fire today. Both tested harnesses, opencode and DeepSeek Harness, report usage once, as the turn ends, not as it runs. In the measured arms every turn ended `end_turn`. A looping agent is stopped by the ceiling only. The mechanism is correct but has no signal to act on until a harness streams usage or a model gateway exists (not built).
-:::
+| check | where | signal |
+|---|---|---|
+| gateway | before each model call | `rt.turn.spent`, the tokens the gateway attributed to the turn. At `spent >= cap` the call is refused with 402 and recorded in `rt.call`. |
+| heartbeat | every beat of the live turn | `rt.turn.spent > cap` fences the turn. A 250 ms check also compares the tokens the harness streamed so far with the cap. |
+
+An attempt that saw a 402 on its turn ends as `budget`, whatever else went wrong, and its error text names the refused calls.
+
+Limits:
+
+- The gateway attributes a call to a turn only when exactly one live turn runs in the calling process. With two or more, the call is recorded as `shared` and is not counted in `spent`, and the per-turn cap does not apply to it. A call made with no live turn is not attributed either.
+- The check is before the call. A call that starts under the cap may end over it. The last call's tokens count after it returns. The gateway refuses at `>=`; the heartbeat fences at `>`.
+- An agent without a credential has no gateway. Its cap rests on the streamed-usage check alone. Both tested harnesses, opencode and DeepSeek Harness, report usage once, as the turn ends, so that check has no signal before then. A looping agent without a credential is stopped by the ceiling only.
+- A credential also has `daily_token_cap`, per UTC day, shared by every agent that uses it. At the cap the gateway answers 402. See {doc}`gateway`.
 
 ### servers
 
@@ -92,6 +125,8 @@ When a session is created, the runtime builds the ACP `mcpServers` list. The hub
 ```
 
 Entries without a name or url are dropped. A server named `wire` is skipped.
+
+A change to `servers` ends the agent's current session. The same holds for a change to `harness`, `model`, `credential` or `pool`. The `agent` tool sets `session_id` to NULL in the same update. The pool drops any session the row does not name, and the next turn opens a new one, rebuilt from the row and the wire. A change to `charter`, `memory` or `turn_token_cap` alone keeps the session. Until 1.1 a servers update was ignored by a live session.
 
 Checks, made by the `agent` tool when it stores `servers`. A refused call replies with `refused: ` before the text, and the result carries `isError`. The texts below are the part after it.
 
@@ -134,7 +169,7 @@ Call the `agent` tool with a client token. A new agent needs `charter`, `harness
 | `charter` | string | required on create |
 | `harness` | string | required on create |
 | `model` | string | required on create |
-| `credential` | string | default `''` |
+| `credential` | string | default `''`; a name from `rt.credential`, see above |
 | `pool` | string | default `shared` |
 | `memory` | string | optional |
 | `servers` | array | `[{name, url, headers}]` |
@@ -145,7 +180,7 @@ The reply is `{"name": …, "created": true}`. A second call with the same name 
 
 The agent starts when mail arrives for it. Creating it starts no process. The harness name must be a key in `harnesses.json`. If it is not, the dispatcher logs `no harness '<name>' configured; skipped` and the mail stays pending.
 
-Read an agent with the resource `rt://agent/{name}`. It returns name, charter, memory, harness, model, pool, `turn_token_cap`, redacted `servers`, `created_at` and `has_session`. It does not return `token`, `session_id`, `credential` or `client`.
+Read an agent with the resource `rt://agent/{name}`. It returns name, charter, memory, harness, model, pool, `turn_token_cap`, redacted `servers`, `created_at` and `has_session`. It does not return `token`, `session_id`, `credential` or `client`. The `credential` tool is write-only: no tool or resource returns the secret.
 
 ## Move to another harness
 
@@ -161,7 +196,7 @@ or in SQL:
 UPDATE rt.agent SET harness = 'dsh', model = 'some-model' WHERE tenant = 'default' AND name = 'probe';
 ```
 
-The next turn runs in a process keyed by the new harness and model. The agent has no session there, so the runtime creates one and rebuilds the agent from the row and the wire. One prompt, in this order:
+The update ends the current session. The next turn runs in a process keyed by the new harness and model. The agent has no session there, so the runtime creates one and rebuilds the agent from the row and the wire. One prompt, in this order:
 
 1. `<charter>`
 2. `<memory>`, if set
@@ -208,7 +243,7 @@ The workspace is not a sandbox. The runtime sets the directory and nothing more.
 ## What is not built
 
 - A tool for an agent to write its own `memory`.
-- A per-agent credential selected from `credential`.
 - Rebuilding a session from the agent's tool results.
-- A token cap that fires on current harnesses.
+- A turn cap for an agent without a credential on a harness that reports usage only at the end of the turn.
+- Encryption of a credential at rest: the secret is plaintext in `rt.credential`.
 - Containment of what a harness may reach on the network.

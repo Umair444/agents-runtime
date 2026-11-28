@@ -30,6 +30,7 @@ agents
 :caption: Run it
 
 operations
+gateway
 harnesses
 lifecycle
 record
