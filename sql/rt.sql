@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS rt.turn (
   heartbeat_at  timestamptz NOT NULL DEFAULT now(),
   lease_until   timestamptz NOT NULL,
   ended_at      timestamptz,
-  stop_reason   text,                 -- end_turn | max_tokens | cancelled | expired | budget | error | timeout | infra | quarantined
+  stop_reason   text,                 -- end_turn | max_tokens | cancelled | expired | budget | held | error | timeout | infra | quarantined
   tokens_in     bigint,               -- NULL when the harness reported no usage (unknown ≠ 0)
   tokens_out    bigint,
   tokens_cached bigint,
@@ -205,3 +205,4 @@ CREATE TABLE IF NOT EXISTS rt.proc (
   started_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (owner, pgid)
 );
+ALTER TABLE rt.call ADD COLUMN IF NOT EXISTS note text;   -- why a 402 was refused: turn_cap | daily_cap (review K1)

@@ -174,6 +174,7 @@ A tool that fails returns a normal JSON-RPC result with `isError: true` and the 
 | `credential` without `name`, `base_url` or `secret` | `name is required`, `base_url is required`, `secret is required` |
 | `credential` replacing another client's credential | `credential <name> belongs to another client of this tenant` |
 | `credential` replacing one the operator stored | `credential <name> was stored by the operator` |
+| `credential` with a `name` of `wire` | `the server name 'wire' is the hub's` |
 | `credential` with a `base_url` that is not `http(s)://host[:port]/path` | `<name>: url must be http(s)://host[:port]/path` |
 | `credential` with a `base_url` host that is loopback, link-local or private | `<name>: <host> resolves to a loopback, link-local or private address; the operator must allow that (ARUN_ALLOW_PRIVATE_SERVERS=1)` |
 | agent `send` past the per-attempt cap | `this turn has sent <N> messages, its limit; end the turn` |
@@ -219,7 +220,7 @@ Resources are read-only and always inside your tenant. Only client tokens may us
 | `id`, `harness`, `model` | the turn, and the body it ran on |
 | `from_msg_id`, `to_msg_id` | the span of message ids the turn worked on |
 | `started_at`, `ended_at` | RFC 3339; `ended_at` is `null` while live |
-| `stop_reason` | `null` while live; then one of `end_turn`, `max_tokens`, `cancelled`, `expired`, `budget`, `error`, `timeout`, `infra`, `quarantined` |
+| `stop_reason` | `null` while live; then one of `end_turn`, `max_tokens`, `cancelled`, `expired`, `budget`, `held`, `error`, `timeout`, `infra`, `quarantined` |
 | `tokens_in`, `tokens_out` | `null` when the harness reported no usage |
 | `error` | `null` or the error text |
 
@@ -248,6 +249,7 @@ An unknown agent name in `rt://agent/{name}`, an unknown or non-numeric turn id,
 - **The harness calls your servers directly.** The runtime is not in that path. A turn that is retried may call the same tool again, so make those tools idempotent. This follows from retried turns; the runtime does not deduplicate calls to your servers.
 - **Private hosts are refused at upsert, and DNS rebinding is a residual.** The hub resolves a hostname when you call `agent`. The harness resolves it again at connect time. A name that resolves to a public address at upsert and a private one later is not caught. Egress policy on the harness process is the containment. The checked ranges are loopback, link-local, private, unspecified, broadcast, `0.0.0.0/8`, `100.64.0.0/10`, and for IPv6 loopback, unspecified, unique-local and link-local, and IPv4-mapped IPv6 of the IPv4 ranges. A hostname that resolves to no address is refused as well. The operator may allow them with `ARUN_ALLOW_PRIVATE_SERVERS`, set to any non-empty value.
 - **`resources/subscribe` is not built.** The SSE stream is not built. `GET /mcp` is 405. Poll `receive`, or read `rt://turn/{id}`, which shows a live turn's steps so far.
-- **A gateway refusal ends an attempt as budget.** An attempt on which the gateway answered 402 (turn cap or daily cap) ends with `stop_reason` `budget`. It never counts against the span's `ARUN_MAX_ATTEMPTS`.
-- **Infra failures quarantine late.** Attempts that end `infra` are counted apart. A span is quarantined after 3 × `ARUN_MAX_ATTEMPTS` of them, or after `ARUN_MAX_ATTEMPTS` attempts ending `expired`, `error` or `timeout`.
+- **A gateway refusal ends a failed attempt by its cause.** When an attempt fails and the gateway answered 402 on it, a turn token cap ends it `budget`. That counts against the span's `ARUN_MAX_ATTEMPTS`, so a span that keeps hitting the cap is quarantined and the sender is told. A daily cap on the credential ends it `held`. `held` never counts against the span. The agent is not dispatched for 10 minutes after a `held` turn, and the mail waits. A turn that spends more than `turn_token_cap` is also cancelled and ends `budget`.
+- **A credential needs a gateway.** An agent with a `credential` runs only when the runtime has a gateway and the harness has a gateway mapping. Otherwise its mail waits, and the runtime logs that once.
+- **Infra failures quarantine late.** Attempts that end `infra` are counted apart. A span is quarantined after 3 × `ARUN_MAX_ATTEMPTS` of them, or after `ARUN_MAX_ATTEMPTS` attempts ending `expired`, `error`, `timeout` or `budget`. `ARUN_MAX_ATTEMPTS` defaults to 3.
 - **A credential is write-only.** No tool or resource returns the secret. The key does not enter a harness process; see {doc}`gateway`.

@@ -146,7 +146,7 @@ async fn metering_attribution_and_caps() {
     let (st, body) = call(&gw, &token, &chat).await;
     assert_eq!(st, 402, "{body}");
     assert!(body.contains("turn token cap"));
-    let refused: i64 = db.query_one("SELECT count(*) FROM rt.call WHERE turn_id = $1 AND status = 402", &[&turn]).await.unwrap().get(0);
+    let refused: i64 = db.query_one("SELECT count(*) FROM rt.call WHERE turn_id = $1 AND status = 402 AND note = 'turn_cap'", &[&turn]).await.unwrap().get(0);
     assert_eq!(refused, 1);
     let spent: i64 = db.query_one("SELECT spent FROM rt.turn WHERE id = $1", &[&turn]).await.unwrap().get(0);
     assert_eq!(spent, 30, "a refused call adds nothing");
@@ -158,6 +158,8 @@ async fn metering_attribution_and_caps() {
     let (st, body) = call(&gw, &token, &chat).await;
     assert_eq!(st, 402, "{body}");
     assert!(body.contains("daily token cap"));
+    let note: String = db.query_one("SELECT note FROM rt.call WHERE tenant = $1 ORDER BY id DESC LIMIT 1", &[&tenant]).await.unwrap().get(0);
+    assert_eq!(note, "daily_cap");
     // raise the daily cap; two live turns → shared attribution, no turn_id
     db.execute("UPDATE rt.credential SET daily_token_cap = NULL WHERE tenant = $1", &[&tenant]).await.unwrap();
     for a in ["bot", "bot2"] {

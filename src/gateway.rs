@@ -233,7 +233,7 @@ impl Gateway {
             let (cap, spent): (Option<i64>, i64) = (t.get(1), t.get(2));
             if let Some(cap) = cap {
                 if spent >= cap {
-                    self.record(db, &who, turn_id, shared, &path, 402, None).await;
+                    self.refuse(db, &who, turn_id, shared, &path, "turn_cap").await;
                     return Err((402, format!("turn token cap reached ({spent} of {cap} input+output tokens)")));
                 }
             }
@@ -248,7 +248,7 @@ impl Gateway {
                 .map_err(e500)?
                 .get(0);
             if used >= daily {
-                self.record(db, &who, turn_id, shared, &path, 402, None).await;
+                self.refuse(db, &who, turn_id, shared, &path, "daily_cap").await;
                 return Err((402, format!("daily token cap of credential {} reached ({used} of {daily})", who.credential)));
             }
         }
@@ -339,9 +339,18 @@ impl Gateway {
         Ok(Upstream::Whole { status, content_type, body: bytes.to_vec() })
     }
 
-    async fn record(&self, db: &pg::Client, who: &Who, turn_id: Option<i64>, shared: bool, path: &str, status: u16, usage: Option<(i64, i64)>) {
-        if !record_with(db, who, turn_id, shared, path, status, usage, false).await {
-            record_retry(&self.dsn, who, turn_id, shared, path, status, usage, false).await;
+    /// A refusal is recorded with its reason: a turn cap is the span's own doing, a daily cap is state outside it.
+    async fn refuse(&self, db: &pg::Client, who: &Who, turn_id: Option<i64>, shared: bool, path: &str, note: &str) {
+        let ok = db
+            .execute(
+                "INSERT INTO rt.call (tenant, pool, harness, model, credential, turn_id, shared, path, status, note) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 402, $9)",
+                &[&who.tenant, &who.pool, &who.harness, &who.model, &who.credential, &turn_id, &shared, &path, &note],
+            )
+            .await
+            .is_ok();
+        eprintln!("gateway: {} {} {} {} → 402 {note} turn={}", who.tenant, who.harness, who.model, path, turn_id.map(|t| t.to_string()).unwrap_or_else(|| "-".into()));
+        if !ok {
+            eprintln!("gateway: FAILED to record a refusal ({} {} {path} {note})", who.tenant, who.credential);
         }
     }
 }

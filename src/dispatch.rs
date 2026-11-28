@@ -178,6 +178,7 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
              FROM inbox i JOIN rt.agent a ON a.tenant = i.tenant AND a.name = i.to_agent \
              WHERE NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.ended_at IS NULL) \
                AND NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.stop_reason = 'infra' AND t.ended_at > now() - interval '30 seconds') \
+               AND NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.stop_reason = 'held' AND t.ended_at > now() - interval '10 minutes') \
              ORDER BY i.lo LIMIT $1 FOR UPDATE OF a SKIP LOCKED",
             &[&free],
         )
@@ -281,8 +282,52 @@ async fn turn(cfg: Cfg, pool: Arc<Pool>, c: Claim, _permit: OwnedSemaphorePermit
     let t0 = std::time::Instant::now();
     match turn_inner(&cfg, &pool, &c).await {
         Ok((stop, usage, session, n)) => {
-            match close_ok(&cfg.dsn, &c, &stop, usage, &session).await {
-                Ok(true) => eprintln!("turn {}: {} on {}/{}: {stop}, {n} steps, {:.1}s", c.turn_id, c.agent, c.key.harness, c.key.model, t0.elapsed().as_secs_f64()),
+            match close_ok(&cfg.dsn, &c, &stop, usage.clone(), &session).await {
+                Ok(true) => {
+                    eprintln!("turn {}: {} on {}/{}: {stop}, {n} steps, {:.1}s", c.turn_id, c.agent, c.key.harness, c.key.model, t0.elapsed().as_secs_f64());
+                    // the bypass belt (review K2): a credentialed turn that produced model output without ONE gateway
+                    // call reached a model by another route; the gateway cannot stop that (egress rules can), but it is
+                    // never silent
+                    if !c.key.credential.is_empty() && (n > 0 || usage.is_some()) {
+                        if let Ok(db) = pg::connect(&cfg.dsn).await {
+                            // calls attributed to this turn, or recorded as SHARED by this turn's process while it ran (two live
+                            // turns in one process cannot be told apart: that is the stated attribution limit, not a bypass)
+                            let (calls, metered): (i64, i64) = db
+                                .query_one(
+                                    "SELECT count(*), coalesce(sum(coalesce(tokens_in, 0) + coalesce(tokens_out, 0)), 0)::bigint FROM rt.call c, rt.turn t \
+                                     WHERE t.id = $1 AND c.status < 400 AND (c.turn_id = t.id \
+                                        OR (c.shared AND c.turn_id IS NULL AND c.tenant = t.tenant AND c.harness = t.harness AND c.model = t.model AND c.at BETWEEN t.started_at AND coalesce(t.ended_at, now()) + interval '5 seconds'))",
+                                    &[&c.turn_id],
+                                )
+                                .await
+                                .map(|r| (r.get(0), r.get(1)))
+                                .unwrap_or((-1, 0));
+                            // (review K2a) a turn with no gateway call, or one whose harness-reported usage exceeds what the gateway
+                            // metered by a quarter (estimates are bytes/4), reached a model the gateway did not see
+                            let reported = usage.as_ref().map(|u| u.input + u.output).unwrap_or(0);
+                            let why = if calls == 0 {
+                                Some(format!("no gateway call at all ({n} steps, harness-reported {reported} tokens)"))
+                            } else if metered > 0 && reported > metered + metered / 4 {
+                                Some(format!("harness-reported {reported} tokens against {metered} metered by the gateway over {calls} call(s)"))
+                            } else {
+                                None
+                            };
+                            if let Some(why) = why {
+                                let note = format!("BYPASS: the harness reached a model by another route: {why}");
+                                let _ = db.execute("UPDATE rt.turn SET error = $2 WHERE id = $1", &[&c.turn_id, &note]).await;
+                                // (review K2b) a containment breach is said on the wire, to whoever sent the span, like a quarantine
+                                let _ = db
+                                    .execute(
+                                        "INSERT INTO rt.message (tenant, from_agent, to_agent, thread, reply_to, body) \
+                                         SELECT DISTINCT $1::text, 'arun', m.from_agent, 'arun-bypass-' || $2::text, $3::bigint, $4::text FROM rt.message m WHERE m.tenant = $1 AND m.to_agent = $2 AND m.id BETWEEN $3 AND $5::bigint AND m.from_agent <> 'arun'",
+                                        &[&c.key.tenant, &c.agent, &c.lo, &format!("{note} (agent {}, rt.turn {}, credential '{}'). Its reply, if any, was produced outside the gateway: unmetered, uncapped, and sent to a provider the credential does not name.", c.agent, c.turn_id, c.key.credential), &c.hi],
+                                    )
+                                    .await;
+                                eprintln!("turn {}: {}: {note} (credential '{}'; containment: egress rules on the harness process)", c.turn_id, c.agent, c.key.credential);
+                            }
+                        }
+                    }
+                }
                 Ok(false) => {
                     // fenced: the lease ended under us; the row already says why, and nothing of ours was written
                     pool.drop_session(&c.key, &c.agent).await;
@@ -303,10 +348,20 @@ async fn turn(cfg: Cfg, pool: Arc<Pool>, c: Claim, _permit: OwnedSemaphorePermit
         }
         Err((reason, detail)) => {
             if let Ok(db) = pg::connect(&cfg.dsn).await {
-                // an attempt the GATEWAY stopped (a 402 on this turn) is a budget stop, never an attempt against the span
-                let refused: i64 = db.query_one("SELECT count(*) FROM rt.call WHERE turn_id = $1 AND status = 402", &[&c.turn_id]).await.map(|r| r.get(0)).unwrap_or(0);
-                let reason = if refused > 0 && reason != "budget" { "budget" } else { reason };
-                let detail = if refused > 0 { format!("{detail}; the gateway refused {refused} call(s) with 402") } else { detail.clone() };
+                // what the GATEWAY refused on this turn decides the stop (review K1): a TURN cap is the span's own doing
+                // and ends `budget`, which counts; a DAILY cap is state outside the span and ends `held`, which never
+                // counts and is retried after a pause, so healthy mail is not quarantined for a credential's bad day
+                let (turn_cap, daily_cap): (i64, i64) = db
+                    .query_one("SELECT count(*) FILTER (WHERE note = 'turn_cap'), count(*) FILTER (WHERE note = 'daily_cap') FROM rt.call WHERE turn_id = $1 AND status = 402", &[&c.turn_id])
+                    .await
+                    .map(|r| (r.get(0), r.get(1)))
+                    .unwrap_or((0, 0));
+                let reason = if turn_cap > 0 { "budget" } else if daily_cap > 0 { "held" } else { reason };
+                let detail = match (turn_cap, daily_cap) {
+                    (0, 0) => detail.clone(),
+                    (t, 0) => format!("{detail}; the gateway refused {t} call(s): turn token cap"),
+                    (_, d) => format!("{detail}; the gateway refused {d} call(s): the credential's daily cap; the mail waits"),
+                };
                 let _ = db
                     .execute("UPDATE rt.turn SET ended_at = now(), stop_reason = $2, error = $3 WHERE id = $1 AND ended_at IS NULL", &[&c.turn_id, &reason, &detail])
                     .await;

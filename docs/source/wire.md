@@ -47,9 +47,13 @@ A turn works on a span: the pending ids from the oldest to the newest pending me
 
 The span is marked `delivered` in the same transaction that ends the turn's lease. If the lease was already ended by someone else (the turn is fenced), the transaction rolls back and nothing is marked.
 
-A turn that ends in an error, an expiry, a timeout or an infrastructure failure does not mark its span. The rows stay `pending` and the next claim retries the span. Attempts are counted per span start, and only turns that stopped with `expired`, `error` or `timeout` count. After `ARUN_MAX_ATTEMPTS` such attempts (default 3) on the same span start, the span is quarantined. See [Quarantine alerts](#quarantine-alerts).
+A turn that ends in an error, an expiry, a timeout, a budget stop, a held stop or an infrastructure failure does not mark its span. The rows stay `pending` and the next claim retries the span. Attempts are counted per span start. See [Quarantine alerts](#quarantine-alerts).
 
-A turn stopped for its token budget (`budget`) is not counted as an attempt. A turn that ends with an `infra` stop is not counted either; it backs the agent off for 30 seconds before the next claim.
+| Stop reason | Counts toward | Effect |
+|---|---|---|
+| `expired`, `error`, `timeout`, `budget` | `ARUN_MAX_ATTEMPTS` (default 3) | The span is quarantined when the count reaches the limit. |
+| `infra` | a separate count, limit 3 × `ARUN_MAX_ATTEMPTS` | The agent is not claimed again for 30 seconds. The span is quarantined when the count reaches the limit. |
+| `held` (the gateway refused a call for the credential's daily cap) | nothing | The agent is not claimed again for 10 minutes. |
 
 ## Thread and reply_to are structure; body is meaning
 
@@ -137,6 +141,29 @@ Limits, stated plainly:
 * It compares attempts of the same agent in the same tenant whose spans overlap.
 * A lost answer is invisible. If a retry's earlier receipt is absorbed and the retry then ends in prose, no answer goes out and nothing flags it. Not built: detecting this. It is an open correctness hole.
 
+## The per-attempt send cap
+
+One turn attempt may write a limited number of sends. The hub counts the rows in `rt.sent` for the live turn. When the count has reached `ARUN_TURN_SEND_CAP`, the next send is refused and nothing is written.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `ARUN_TURN_SEND_CAP` | `32` | Sends one attempt may make. A value that is not an integer falls back to 32. |
+
+The refusal text, with `{n}` the count so far:
+
+```text
+this turn has sent {n} messages, its limit; end the turn
+```
+
+Why: on the bench one turn replied the same text fifty times until its lease expired.
+
+Limits, stated plainly:
+
+* The cap is per attempt (one `rt.turn` row). A retry of the span is a new attempt with a fresh count.
+* An absorbed send (see the belt above) is recorded in `rt.sent`, so it counts toward the cap. The absorption check runs before the cap check, so an absorbed send is never refused by the cap.
+* The check runs after the `reply_to` check. A send with a bad `reply_to` gets the `reply_to` refusal.
+* The cap applies to agent sends only. Client sends have no cap.
+
 ## Indexes
 
 | Index | Definition | Query it serves |
@@ -157,7 +184,7 @@ The prompt order is:
 
 1. `<charter>`: the agent's charter text.
 2. `<memory>`: `rt.agent.memory`, if the row has one.
-3. `<history>`: the 40 messages.
+3. `<history>`: the 40 messages (omitted when there are none).
 4. A fixed instruction: reply with the `send` tool; never reply in prose.
 5. `<wire>`: the unread messages of the span, ascending.
 
@@ -190,7 +217,7 @@ Limits: history is the wire only. What an agent saw in a tool result and never s
 
 ## Quarantine alerts
 
-The runtime writes to the wire itself in one case. When a span fails `ARUN_MAX_ATTEMPTS` times, the runtime:
+The runtime writes to the wire itself in one case. When a span reaches its attempt limit (see above), the runtime:
 
 1. inserts an `rt.turn` row with `stop_reason = 'quarantined'` and `error` = `{attempts} failed attempts on messages {lo}..{hi}`;
 2. marks every pending message of the span `delivered`, with `delivery` = `{"quarantined": <that turn id>}`;

@@ -41,13 +41,13 @@ The hub gives a client a write-only `credential` tool. Its description, byte for
 
 The client tool list is `send`, `receive`, `credential`, `agent`. An agent's tool list is `send` only.
 
-The result is `{"name": …, "stored": true, "replaced": <bool>}`. A repeat by the same client replaces `base_url`, `secret` and `daily_token_cap`. Refusals, byte for byte:
+The result is `{"name": …, "stored": true, "replaced": <bool>}`. A repeat by the same client replaces `base_url`, `secret` and `daily_token_cap`. A repeat that omits `daily_token_cap` clears the cap. It leaves `shared` unchanged. Refusals, byte for byte:
 
 | Case | Text |
 |---|---|
 | Another client of the tenant stored it | `credential <name> belongs to another client of this tenant` |
 | The operator stored it | `credential <name> was stored by the operator` |
-| `base_url` fails the host rule | the server-URL error text, see below |
+| `base_url` fails the host rule | the server-URL error text, see below. For a private host: `<name>: <host> resolves to a loopback, link-local or private address; the operator must allow that (ARUN_ALLOW_PRIVATE_SERVERS=1)`. For another scheme: `<name>: url must be http(s)://host[:port]/path`. |
 
 A credential named `wire` is refused, because the name goes through the same check as a server name and `wire` is the hub's.
 
@@ -57,9 +57,9 @@ A credential named `wire` is refused, because the name goes through the same che
 printf '%s' "$KEY" | arun credential <tenant> <name> <base_url> [daily_token_cap|-] [shared]
 ```
 
-The secret is read from stdin and trimmed. An empty secret stops the command. The secret is not an argument and is not printed; the command logs only its length. The cap argument is a number, or `-` for none. The literal word `shared` as the next argument sets `shared = true`. Without it the credential is operator-only.
+The secret is read from stdin and trimmed. An empty secret stops the command. The secret is not an argument and is not printed; the command logs only its length. The cap argument is a number. Any other value, `-` included, means no cap. The literal word `shared` as the next argument sets `shared = true`. Without it the credential is operator-only.
 
-A repeat of the command replaces `base_url`, `secret`, `daily_token_cap` and `shared`. It leaves `client` unchanged.
+A repeat of the command replaces `base_url`, `secret`, `daily_token_cap` and `shared`. A repeat without a cap clears the cap. It leaves `client` unchanged.
 
 ### Ownership
 
@@ -68,11 +68,9 @@ A repeat of the command replaces `base_url`, `secret`, `daily_token_cap` and `sh
 | A client | that client | that client only |
 | The operator | NULL | nobody, until `shared = true` (then every client of the tenant) |
 
-The operator can also assign a client with SQL.
-
 ### The base_url host rule
 
-`base_url` goes through the same check as an agent's `servers` URLs. It must be `http(s)://host[:port]/path`. Unless `ARUN_ALLOW_PRIVATE_SERVERS` is set to any non-empty value, it may not name a loopback, link-local or private host. A hostname is resolved at store time. The gateway resolves it again at each call; see the limits at the end.
+`base_url` goes through the same check as an agent's `servers` URLs. It must be `http(s)://host[:port]/path`. Unless `ARUN_ALLOW_PRIVATE_SERVERS` is set to any non-empty value, it may not name a loopback, link-local or private host. When private hosts are refused, a hostname is resolved at store time, and a name that does not resolve is refused. With `ARUN_ALLOW_PRIVATE_SERVERS` set, nothing is resolved at store time. The upstream HTTP client resolves the name again when it connects; see the limits at the end.
 
 ## Binding a credential to an agent
 
@@ -118,7 +116,7 @@ Two fields of a harness spec in `harnesses.json` make it gateable.
 
 In gateway mode the runtime creates a fresh, ephemeral home for each process. `{home}` is that directory. Values in the spec's own `env` may also use `{home}`. The home is removed when the process is dropped. Nothing a previous run stored in a home (a key, a login) can reach the new process.
 
-A gateway-mode process gets no `pass` keys. Without a credential, or without a gateway, the spec's `pass` list applies as before.
+A gateway-mode process gets no `pass` keys. For an agent without a credential, the spec's `pass` list applies as before. An agent with a credential never falls back to `pass`: with no gateway or no mapping its mail waits (see above).
 
 ### Codex
 
@@ -160,8 +158,9 @@ The gateway speaks HTTP/1.1 and reads the request body by `Content-Length` only.
 
 | Step | Rule | Result |
 |---|---|---|
-| Token | `Authorization: Bearer g_…`, known and not revoked | else 401 |
+| Token prefix | `Authorization: Bearer g_…` present | else 401 |
 | Path | In the allow-list below | else 404 |
+| Token | Known and not revoked, and its credential still exists | else 401 |
 | Upstream URL | Built and checked, see below | else 400 |
 | Caps | See Caps | 402 |
 | Upstream | Sent with `Authorization: Bearer <secret>` | transport failure is 502 |
@@ -233,15 +232,15 @@ Exact per-turn metering needs one live turn per process. With more, the call is 
 | `rt.agent.turn_token_cap` | per turn | Before forwarding, if the call is attributed to one turn and `spent >= cap`: 402 `turn token cap reached (<spent> of <cap> input+output tokens)` |
 | `rt.credential.daily_token_cap` | per credential | Before forwarding: the sum of `tokens_in + tokens_out` over `rt.call` rows of the credential since 00:00 UTC; if `>= cap`: 402 `daily token cap of credential <name> reached (<used> of <cap>)` |
 
-A refused call is recorded as an `rt.call` row with status 402 and no tokens. It adds nothing to `spent`. The turn cap is checked first.
+A refused call is recorded as an `rt.call` row with status 402, no tokens and `note` set to `turn_cap` or `daily_cap`. It adds nothing to `spent`. The turn cap is checked first.
 
 Turn cap, end to end:
 
-- The dispatcher's heartbeat also reads `rt.turn.spent` and fences the attempt when `spent` is above the cap.
-- An attempt that saw a 402 on its turn ends with `stop_reason = budget`. It is never counted as an attempt against the span, so it cannot quarantine the messages.
-- The check runs before the call, so the call that crosses the cap is not stopped. The turn overshoots by at most that call's usage.
+- The dispatcher's heartbeat fences the attempt with `budget` when the usage the harness streams over ACP, or `rt.turn.spent` as the gateway recorded it, is above the cap. The first is checked every 250 ms, the second on each database beat.
+- An attempt whose turn the gateway refused with a turn cap ends with `stop_reason = budget`. A `budget` end counts as an attempt on the span, so a span that keeps hitting the cap is quarantined after `ARUN_MAX_ATTEMPTS` attempts and the sender is told.
+- The check runs before the call, so the call that crosses the cap is not stopped. Concurrent calls of one turn can add more before `spent` moves. No bound on the overshoot is guaranteed.
 
-Daily cap: the check-then-forward is not atomic. The overshoot is bounded by the number of concurrent calls times the largest call. The day is UTC. Estimated rows count like measured ones.
+Daily cap: an attempt whose turn the gateway refused with a daily cap (and with no turn-cap refusal) ends with `stop_reason = held`. A `held` end never counts as an attempt. The agent is not claimed again for 10 minutes. The check-then-forward is not atomic. The overshoot is bounded by the number of concurrent calls times the largest call. The day is UTC. Estimated rows count like measured ones.
 
 ## Streams and writes
 
@@ -253,7 +252,8 @@ The `rt.call` insert is retried once on a fresh connection. If that also fails, 
 
 - Each recorded call logs one line: tenant, harness, model, path, status, `in=`, `out=`, `(estimated)` if estimated, `turn=` and `shared`.
 - An upstream status of 400 or above on a non-streaming call logs the status and the first 300 bytes of the body.
-- `ARUN_GATEWAY_DEBUG` (any non-empty value) logs the shape of each request body: its top-level keys and the fields `model`, `stream`, `reasoning`, `include` and `text`. It does not log the prompt. Use it when a provider rejects a harness's requests.
+- `ARUN_GATEWAY_DEBUG` (any non-empty value) logs the shape of each JSON request body: its top-level keys and the fields `model`, `stream`, `reasoning`, `include` and `text`. A body that does not parse as JSON is logged as its first 300 bytes instead. A JSON prompt is not logged. Use it when a provider rejects a harness's requests.
+- A turn on a credential that ends with steps or usage but zero `rt.call` rows is logged as `BYPASS` and its `rt.turn.error` is set. It means the harness reached a model by another route.
 - `ARUN_HARNESS_STDERR` (any non-empty value) sends harness stderr to the runtime's log. By default it is dropped.
 
 ## Running it
@@ -272,5 +272,5 @@ The `rt.call` insert is retried once on a fresh connection. If that also fails, 
 ## What it cannot contain
 
 - A harness with its own keyless provider, or a stored login, can call a model without the gateway. The fresh home removes stored logins that a previous run left. Egress rules on the harness process are the containment for the rest.
-- DNS rebinding. A `base_url` hostname is checked when it is stored and resolved again by the gateway on each call. A name that resolves to a public address at one time and a private address at another is not caught.
+- DNS rebinding. A `base_url` hostname is checked when it is stored, and only when private hosts are refused. It is resolved again when the gateway connects. A name that resolves to a public address at one time and a private address at another is not caught.
 - Plaintext keys in the database. Anyone who can read `rt.credential` can read the keys.

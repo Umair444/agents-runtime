@@ -37,7 +37,7 @@ A turn is one prompt to one agent, covering all the mail that was pending for th
 
 ## The poll
 
-The dispatcher wakes every `ARUN_POLL_MS` (default 100). Each tick does the two sweeps below, then tries to claim. If no slot is free (`ARUN_SLOTS`, default 4), it claims nothing.
+The dispatcher wakes every `ARUN_POLL_MS` (default 100). Each tick does the three sweeps below, then tries to claim. If no slot is free (`ARUN_SLOTS`, default 4), it claims nothing.
 
 The claim starts from the partial index `rt_message_inbox` on `rt.message (tenant, to_agent, id) WHERE status = 'pending'`. Only agents that have pending mail are read.
 
@@ -49,7 +49,8 @@ One transaction runs this query:
 2. Join to `rt.agent` on tenant and name. Mail for a name with no agent row is not claimed by the dispatcher.
 3. Keep agents with no `rt.turn` row where `ended_at IS NULL`.
 4. Keep agents with no `rt.turn` row where `stop_reason = 'infra'` and `ended_at` is within the last 30 seconds.
-5. `ORDER BY lo` (the oldest pending message first), `LIMIT` the free slots, `FOR UPDATE OF a SKIP LOCKED`.
+5. Keep agents with no `rt.turn` row where `stop_reason = 'held'` and `ended_at` is within the last 10 minutes.
+6. `ORDER BY lo` (the oldest pending message first), `LIMIT` the free slots, `FOR UPDATE OF a SKIP LOCKED`.
 
 For each row the dispatcher checks that this runtime can serve the agent. Two cases are skipped, and the mail waits:
 
@@ -69,11 +70,12 @@ Failures are counted per `(tenant, agent, from_msg_id)` over the earlier turns w
 | `stop_reason` of the earlier turn | Weight |
 |---|---|
 | `expired`, `error`, `timeout`, `budget` | one attempt each |
-| `infra` | one third of an attempt: counted apart, and the span is given up at 3 × `ARUN_MAX_ATTEMPTS` of them |
+| `infra` | counted apart from attempts: the span is given up at 3 × `ARUN_MAX_ATTEMPTS` of them |
+| `held` | never counted |
 
 A budget stop counts as an attempt. A span retried after a budget stop would burn up to the cap again on every retry, so a capped span must end in quarantine.
 
-An attempt whose turn saw a 402 from the gateway (a row in `rt.call` for that turn with `status = 402`) ends as `budget`, whatever else went wrong. Its `error` text gets `; the gateway refused <n> call(s) with 402` appended. See {doc}`gateway`.
+When a turn fails, the dispatcher reads the turn's `rt.call` rows with `status = 402`, and the `note` decides the stop reason, whatever else went wrong. A `turn_cap` refusal ends the turn as `budget`, which counts. The `error` text gets `; the gateway refused <n> call(s): turn token cap` appended. A `daily_cap` refusal (the credential's daily cap, state outside the span) ends it as `held`, which never counts. The `error` text gets `; the gateway refused <n> call(s): the credential's daily cap; the mail waits` appended. The agent is not claimed again for 10 minutes, so healthy mail is not quarantined for a credential's bad day. If both occurred, `turn_cap` wins. This applies only to a turn that failed. See {doc}`gateway`.
 
 ### Quarantine
 
@@ -128,7 +130,7 @@ Each runtime writes `rt.runtime.heartbeat_at` for its own `id` before its first 
 
 **Process sweep.** In the same tick, any runtime also reads `rt.proc`, which lists every harness process group a runtime spawned. For each row whose `owner` has no `rt.runtime` heartbeat newer than `ARUN_ORPHAN_S`, with a lease or without, it kills the group under the same `/proc` and start-time rule. It then sets `revoked_at` on that group's open rows in `rt.gateway_token` and deletes the `rt.proc` row. This reaches idle processes, which hold no lease. It also ends a gateway-mode process that would otherwise keep a live token.
 
-**Self-orphan sweep.** Each tick, a runtime compares its own open leases with the tasks it holds. A lease whose task is gone (a panic, or a close failure whose recovery update also failed) ends as `infra` with `error = 'task gone (self-orphan sweep)'`. `infra` is not the message's fault, so it is not an attempt. It does hold the agent off for 30 seconds.
+**Self-orphan sweep.** Each tick, before the other two, a runtime compares its own open leases with the tasks it holds. A lease whose task is gone (a panic, or a close failure whose recovery update also failed) ends as `infra` with `error = 'task gone (self-orphan sweep)'`. `infra` is not the message's fault, so it is not an attempt. It does hold the agent off for 30 seconds.
 
 **PDEATHSIG.** Each harness is spawned in its own session (`setsid`) with `PR_SET_PDEATHSIG` set to `SIGKILL`. If the runtime dies, the kernel kills the harness, so no prompt keeps running. The signal reaches only the direct child. The harness's tool children can survive. The successor's orphan sweep kills the whole group.
 
@@ -138,7 +140,7 @@ A tool that calls `setsid` itself leaves the process group and survives the swee
 
 ## Stop reasons
 
-The comment on `rt.turn.stop_reason` in `sql/rt.sql` lists nine values. The column has no check constraint.
+The comment on `rt.turn.stop_reason` in `sql/rt.sql` lists ten values. The column has no check constraint.
 
 | Value | Meaning | Counts as an attempt |
 |---|---|---|
@@ -147,6 +149,7 @@ The comment on `rt.turn.stop_reason` in `sql/rt.sql` lists nine values. The colu
 | `cancelled` | The harness answered the prompt as cancelled. | no (the span is delivered) |
 | `expired` | A fence other than budget, or an orphan sweep. | yes |
 | `budget` | The `turn_token_cap` fence, or a turn that saw a gateway 402. | yes |
+| `held` | A failed turn whose gateway refusals were a credential's daily cap. The agent is not claimed for 10 minutes. | no |
 | `error` | Reserved in the schema. The dispatcher in this tree does not write it. | yes |
 | `timeout` | The backstop fired. | yes |
 | `infra` | A database, spawn or harness failure, or a self-orphan sweep. | counted apart: 3 × `ARUN_MAX_ATTEMPTS` of them quarantine the span |
@@ -154,7 +157,7 @@ The comment on `rt.turn.stop_reason` in `sql/rt.sql` lists nine values. The colu
 
 The first three values are the `stopReason` the harness returned, stored as given. Any other `stopReason` a harness returns is stored as given too, and its span is delivered. A harness that returns none is stored as `unknown`.
 
-A turn ending in `expired`, `budget`, `timeout` or `infra` leaves its span pending. The next tick claims it again, with a possibly wider `hi`.
+A turn ending in `expired`, `budget`, `held`, `timeout` or `infra` leaves its span pending. The next tick claims it again, with a possibly wider `hi`.
 
 ## The close
 

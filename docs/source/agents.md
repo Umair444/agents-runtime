@@ -50,7 +50,7 @@ Who writes `memory`: today only the client, through the `agent` tool, or the ope
 
 ### credential and pool
 
-`pool` names a group of harness processes. The runtime keeps one harness process per tenant, pool, harness and model. Two agents with the same four values share one process, each with its own session and workspace. Agents in different pools never share a process. Give each sensitive agent its own pool.
+`pool` names a group of harness processes. The runtime keeps one harness process per tenant, pool, harness, model and credential. Two agents with the same five values share one process, each with its own session and workspace. Agents in different pools never share a process. Give each sensitive agent its own pool.
 
 `credential` is empty or the name of a row in `rt.credential` (see {doc}`gateway`). The two cases:
 
@@ -91,21 +91,21 @@ An agent session sees one tool, `send`, and no resources. See {doc}`wire`.
 
 ### turn_token_cap
 
-`turn_token_cap` caps input plus output tokens of one turn. NULL means only the turn ceiling (`ARUN_MAX_TURN_S`, default 900 seconds) stops the turn. Two checks enforce it. Past the cap, the turn ends with `stop_reason = 'budget'`. It is not counted as a failed attempt.
+`turn_token_cap` caps input plus output tokens of one turn. NULL means only the turn ceiling (`ARUN_MAX_TURN_S`, default 900 seconds) stops the turn. Two checks enforce it. Past the cap, the turn ends with `stop_reason = 'budget'`. A `budget` stop counts as an attempt on the span, so a span that keeps hitting the cap is quarantined after `ARUN_MAX_ATTEMPTS` attempts.
 
 | check | where | signal |
 |---|---|---|
 | gateway | before each model call | `rt.turn.spent`, the tokens the gateway attributed to the turn. At `spent >= cap` the call is refused with 402 and recorded in `rt.call`. |
 | heartbeat | every beat of the live turn | `rt.turn.spent > cap` fences the turn. A 250 ms check also compares the tokens the harness streamed so far with the cap. |
 
-An attempt that saw a 402 on its turn ends as `budget`, whatever else went wrong, and its error text names the refused calls.
+An attempt whose turn was refused with a 402 for the turn cap ends as `budget`, whatever else went wrong, and its error text names the refused calls. An attempt refused only for the credential's daily cap ends as `held`: it does not count as an attempt, the error text says the mail waits, and the agent is not claimed again for 10 minutes.
 
 Limits:
 
 - The gateway attributes a call to a turn only when exactly one live turn runs in the calling process. With two or more, the call is recorded as `shared` and is not counted in `spent`, and the per-turn cap does not apply to it. A call made with no live turn is not attributed either.
 - The check is before the call. A call that starts under the cap may end over it. The last call's tokens count after it returns. The gateway refuses at `>=`; the heartbeat fences at `>`.
 - An agent without a credential has no gateway. Its cap rests on the streamed-usage check alone. Both tested harnesses, opencode and DeepSeek Harness, report usage once, as the turn ends, so that check has no signal before then. A looping agent without a credential is stopped by the ceiling only.
-- A credential also has `daily_token_cap`, per UTC day, shared by every agent that uses it. At the cap the gateway answers 402. See {doc}`gateway`.
+- A credential also has `daily_token_cap`, per UTC day, shared by every agent that uses it. At the cap the gateway answers 402, recorded in `rt.call` with `note = 'daily_cap'`. The daily check applies to every call, attributed or not. See {doc}`gateway`.
 
 ### servers
 
@@ -178,7 +178,7 @@ Call the `agent` tool with a client token. A new agent needs `charter`, `harness
 
 The reply is `{"name": …, "created": true}`. A second call with the same name updates the agent and replies `created: false`. On update, an omitted field keeps its value. There is no way to set an optional field back to NULL through the tool; use SQL.
 
-The agent starts when mail arrives for it. Creating it starts no process. The harness name must be a key in `harnesses.json`. If it is not, the dispatcher logs `no harness '<name>' configured; skipped` and the mail stays pending.
+The agent starts when mail arrives for it. Creating it starts no process. The harness name must be a key in `harnesses.json`. If it is not, the dispatcher logs `dispatch: <agent>: no harness '<name>' configured here; its mail waits for a runtime that has it` once per tenant, agent and harness, and the mail stays pending.
 
 Read an agent with the resource `rt://agent/{name}`. It returns name, charter, memory, harness, model, pool, `turn_token_cap`, redacted `servers`, `created_at` and `has_session`. It does not return `token`, `session_id`, `credential` or `client`. The `credential` tool is write-only: no tool or resource returns the secret.
 
