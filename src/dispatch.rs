@@ -356,7 +356,7 @@ async fn turn_outcome(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, t0: std::time::Ins
                     .unwrap_or((0, 0));
                 // a stored session that could not be resumed is state outside the span (a transcript, HOME), like the daily
                 // cap: `held`, never an attempt; the mail waits for the operator's fix (review pass 17, R7)
-                let reason = if reason == "stopped" { reason } else if detail.starts_with(crate::pool::RESUME_FAILED) { "held" } else if turn_cap > 0 { "budget" } else if daily_cap > 0 { "held" } else { reason };
+                let reason = if reason == "stopped" { reason } else if detail.starts_with(crate::pool::RESUME_FAILED) || outside_span(&detail) { "held" } else if turn_cap > 0 { "budget" } else if daily_cap > 0 { "held" } else { reason };
                 let detail = match (turn_cap, daily_cap) {
                     (0, 0) => detail.clone(),
                     (t, 0) => format!("{detail}; the gateway refused {t} call(s): turn token cap"),
@@ -373,6 +373,15 @@ async fn turn_outcome(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, t0: std::time::Ins
             eprintln!("turn {}: {}: {reason}: {detail}", c.turn_id, c.agent);
         }
     }
+}
+
+/// A harness failure whose cause is the account, not the mail (claude-agent-acp's error `data.errorKind`: a usage or
+/// rate limit, an overloaded provider, a failed sign-in, billing): the turn ends `held`, never an attempt, and the span is
+/// retried after the hold, as a tmux body simply waits for its window (measured need: the 5-hour window ran out mid-pilot)
+pub fn outside_span(detail: &str) -> bool {
+    const KINDS: [&str; 5] = ["rate_limit", "overloaded", "authentication_failed", "billing_error", "oauth_org_not_allowed"];
+    let compact: String = detail.chars().filter(|c| !c.is_whitespace()).collect();
+    KINDS.iter().any(|k| compact.contains(&format!("\"errorKind\":\"{k}\"")))
 }
 
 /// (stop reason, usage, session id, steps written)
@@ -890,4 +899,16 @@ pub async fn alert_bypass(db: &pg::Client, tenant: &str, agent: &str, turn_id: i
             &[&tenant, &agent, &lo, &body, &hi],
         )
         .await;
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn account_failures_hold() {
+        assert!(super::outside_span(r#"{"code":-32603,"message":"limit","data":{"errorKind":"rate_limit","rateLimit":{"resetsAt":1}}}"#));
+        assert!(super::outside_span(r#"{"data": {"errorKind": "overloaded"}}"#));
+        assert!(super::outside_span(r#"{"data":{"errorKind":"authentication_failed"}}"#));
+        assert!(!super::outside_span(r#"{"data":{"errorKind":"invalid_request"}}"#), "the span's own fault still counts");
+        assert!(!super::outside_span("harness exited"));
+    }
 }
