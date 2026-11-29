@@ -417,6 +417,10 @@ rpc<span class="w"> </span><span class="s2">"</span><span class="nv">$SEND</span
 <td><p>integer</p></td>
 <td><p>Default 50, clamped to 1..500.</p></td>
 </tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">wait</span></code></p></td>
+<td><p>number</p></td>
+<td><p>Seconds (max 30) to hold an empty read open; returns as soon as mail lands. A client loops on <code class="docutils literal notranslate"><span class="pre">receive(after,</span> <span class="pre">wait)</span></code> instead of sleeping.</p></td>
+</tr>
 </tbody>
 </table>
 </div>

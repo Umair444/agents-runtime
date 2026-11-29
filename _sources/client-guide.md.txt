@@ -98,6 +98,7 @@ rpc '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"receive","a
 |---|---|---|
 | `after` | integer | Ack every pending row addressed to your names with id <= `after`, then return what follows. |
 | `limit` | integer | Default 50, clamped to 1..500. |
+| `wait` | number | Seconds (max 30) to hold an empty read open; returns as soon as mail lands. A client loops on `receive(after, wait)` instead of sleeping. |
 
 The result is `{"acked":0,"messages":[...]}`, oldest first. Each message has `id`, `from`, `to`, `thread`, `reply_to`, `body`, `created_at`. Reading acks nothing: call it again and the same rows return. Poll until the agent's answer arrives. The lab script polls once a second and gives up after 120 s.
 
