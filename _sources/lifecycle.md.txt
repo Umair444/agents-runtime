@@ -140,6 +140,9 @@ A tool that calls `setsid` itself leaves the process group and survives the swee
 
 ## Stop reasons
 
+`stopped`: the agent was stopped (`agent(stop=true)`) while the turn ran. Its mail stays pending, it never counts as an attempt, and nothing is claimed for the agent until it is started again. See {doc}`keep`.
+
+
 The comment on `rt.turn.stop_reason` in `sql/rt.sql` lists ten values. The column has no check constraint.
 
 | Value | Meaning | Counts as an attempt |

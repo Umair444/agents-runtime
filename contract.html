@@ -201,6 +201,7 @@
 <li class="toctree-l1"><a class="reference internal" href="client-guide.html">Client guide</a></li>
 <li class="toctree-l1"><a class="reference internal" href="wire.html">The wire</a></li>
 <li class="toctree-l1"><a class="reference internal" href="agents.html">Agents</a></li>
+<li class="toctree-l1"><a class="reference internal" href="keep.html">Keeping agents alive</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Run it</span></p>
 <ul>
@@ -573,6 +574,16 @@
 <td><p>no</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">true</span></code> removes the agent</p></td>
 </tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">keep</span></code></p></td>
+<td><p>string</p></td>
+<td><p>no</p></td>
+<td><p>how long its harness session stays alive: <code class="docutils literal notranslate"><span class="pre">turn</span></code>, <code class="docutils literal notranslate"><span class="pre">&lt;seconds&gt;</span></code>, <code class="docutils literal notranslate"><span class="pre">forever</span></code>, <code class="docutils literal notranslate"><span class="pre">auto</span></code>, or <code class="docutils literal notranslate"><span class="pre">default</span></code> to clear it. See <a class="reference internal" href="keep.html"><span class="doc">Keeping agents alive</span></a></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">stop</span></code></p></td>
+<td><p>boolean</p></td>
+<td><p>no</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">true</span></code> kills it now and keeps it down; its mail waits. <code class="docutils literal notranslate"><span class="pre">false</span></code> brings it back. See <a class="reference internal" href="keep.html"><span class="doc">Keeping agents alive</span></a></p></td>
+</tr>
 </tbody>
 </table>
 </div>
@@ -585,7 +596,7 @@
 <div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"probe"</span><span class="p">,</span><span class="w"> </span><span class="nt">"retired"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"pending_mail_now_yours"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">}</span>
 </pre></div>
 </div>
-<p><code class="docutils literal notranslate"><span class="pre">created</span></code> is <code class="docutils literal notranslate"><span class="pre">false</span></code> on an update. <code class="docutils literal notranslate"><span class="pre">retired</span></code> is <code class="docutils literal notranslate"><span class="pre">false</span></code> if no such agent row existed. A running turn of a retired agent finishes on its own. After <code class="docutils literal notranslate"><span class="pre">retire</span></code>, even when no agent existed, the name is yours: you receive mail addressed to it. After a create, the name belongs to the agent and your claim on it is dropped.</p>
+<p>The answer carries <code class="docutils literal notranslate"><span class="pre">keep</span></code> (<code class="docutils literal notranslate"><span class="pre">default</span></code> when unset) and <code class="docutils literal notranslate"><span class="pre">stopped</span></code>. <code class="docutils literal notranslate"><span class="pre">created</span></code> is <code class="docutils literal notranslate"><span class="pre">false</span></code> on an update. <code class="docutils literal notranslate"><span class="pre">retired</span></code> is <code class="docutils literal notranslate"><span class="pre">false</span></code> if no such agent row existed. A running turn of a retired agent finishes on its own. After <code class="docutils literal notranslate"><span class="pre">retire</span></code>, even when no agent existed, the name is yours: you receive mail addressed to it. After a create, the name belongs to the agent and your claim on it is dropped.</p>
 </section>
 <section id="refusals">
 <h2>Refusals<a class="headerlink" href="#refusals" title="Link to this heading">¶</a></h2>
