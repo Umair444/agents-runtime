@@ -201,6 +201,7 @@
 <li class="toctree-l1"><a class="reference internal" href="client-guide.html">Client guide</a></li>
 <li class="toctree-l1"><a class="reference internal" href="wire.html">The wire</a></li>
 <li class="toctree-l1"><a class="reference internal" href="agents.html">Agents</a></li>
+<li class="toctree-l1"><a class="reference internal" href="keep.html">Keeping agents alive</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Run it</span></p>
 <ul class="current">
@@ -615,6 +616,37 @@
 <li><p><strong>Rebuilds.</strong> After a kill or a harness move, sessions start fresh from the wire. A fact an agent saw only in a tool result is not in the wire and is lost.</p></li>
 </ul>
 </section>
+<section id="session-options-resume-and-the-hub">
+<h2>Session options, resume and the hub<a class="headerlink" href="#session-options-resume-and-the-hub" title="Link to this heading">¶</a></h2>
+<p>Three more fields of a harness spec, for long-lived agents whose world is not the runtime’s:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>Effect</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">session_meta</span></code></p></td>
+<td><p>none</p></td>
+<td><p>ACP <code class="docutils literal notranslate"><span class="pre">_meta</span></code> sent with every <code class="docutils literal notranslate"><span class="pre">session/new</span></code> and <code class="docutils literal notranslate"><span class="pre">session/load</span></code>, its strings templated with <code class="docutils literal notranslate"><span class="pre">{workspace}</span></code>, <code class="docutils literal notranslate"><span class="pre">{agent}</span></code> and <code class="docutils literal notranslate"><span class="pre">{model}</span></code>. For options ACP has no field for: claude-agent-acp reads <code class="docutils literal notranslate"><span class="pre">_meta.claudeCode.options</span></code> (for example <code class="docutils literal notranslate"><span class="pre">strictMcpConfig:</span> <span class="pre">true</span></code> with <code class="docutils literal notranslate"><span class="pre">extraArgs:</span> <span class="pre">{&quot;mcp-config&quot;:</span> <span class="pre">&quot;{workspace}/.mcp.json&quot;}</span></code>, so the session’s MCP servers are exactly that file’s and not the login user’s).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">resume</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">false</span></code></p></td>
+<td><p>When the process does not hold the agent’s session and <code class="docutils literal notranslate"><span class="pre">rt.agent.session_id</span></code> names one, reopen it with <code class="docutils literal notranslate"><span class="pre">session/load</span></code> (the harness must advertise <code class="docutils literal notranslate"><span class="pre">loadSession</span></code>). The conversation survives a restart or a reap. A load that fails never opens a new session in its place: the turn ends <code class="docutils literal notranslate"><span class="pre">held</span></code> (never an attempt) and its mail waits until the session is restored or <code class="docutils literal notranslate"><span class="pre">agent(session='')</span></code> clears it.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">hub</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">true</span></code></p></td>
+<td><p>Give sessions the hub’s <code class="docutils literal notranslate"><span class="pre">send</span></code>. <code class="docutils literal notranslate"><span class="pre">false</span></code> for an agent whose own world already has a send path, so it has one, not two.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A resident of a client like astryx is typically: its own <code class="docutils literal notranslate"><span class="pre">pool</span></code>, <code class="docutils literal notranslate"><span class="pre">keep:</span> <span class="pre">forever</span></code>, a <code class="docutils literal notranslate"><span class="pre">workspace</span></code> that is its home on
+the host, a long <code class="docutils literal notranslate"><span class="pre">max_turn_s</span></code>, and a harness spec with <code class="docutils literal notranslate"><span class="pre">resume:</span> <span class="pre">true</span></code>, <code class="docutils literal notranslate"><span class="pre">hub:</span> <span class="pre">false</span></code> and a <code class="docutils literal notranslate"><span class="pre">session_meta</span></code> that pins its
+MCP world to its home’s file.</p>
+</section>
 </section>
 
         </article>
@@ -696,6 +728,7 @@
 </ul>
 </li>
 <li><a class="reference internal" href="#costs">Costs</a></li>
+<li><a class="reference internal" href="#session-options-resume-and-the-hub">Session options, resume and the hub</a></li>
 </ul>
 </li>
 </ul>

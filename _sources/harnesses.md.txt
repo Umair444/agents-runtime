@@ -251,3 +251,18 @@ Four facts from measurement:
 - **Prompt cache.** The working directory is part of the cached prompt. Each agent has one stable workspace path, never a temporary directory. With a fixed directory, a Claude Code wake re-cached 0 prompt tokens after the first; with a fresh directory per wake it re-cached 13,440.
 - **Harness system prompt.** Claude Code's own system prompt measured about 24k tokens per wake, before the charter. It is cheap only as a cache hit.
 - **Rebuilds.** After a kill or a harness move, sessions start fresh from the wire. A fact an agent saw only in a tool result is not in the wire and is lost.
+
+
+## Session options, resume and the hub
+
+Three more fields of a harness spec, for long-lived agents whose world is not the runtime's:
+
+| Field | Default | Effect |
+|---|---|---|
+| `session_meta` | none | ACP `_meta` sent with every `session/new` and `session/load`, its strings templated with `{workspace}`, `{agent}` and `{model}`. For options ACP has no field for: claude-agent-acp reads `_meta.claudeCode.options` (for example `strictMcpConfig: true` with `extraArgs: {"mcp-config": "{workspace}/.mcp.json"}`, so the session's MCP servers are exactly that file's and not the login user's). |
+| `resume` | `false` | When the process does not hold the agent's session and `rt.agent.session_id` names one, reopen it with `session/load` (the harness must advertise `loadSession`). The conversation survives a restart or a reap. A load that fails never opens a new session in its place: the turn ends `held` (never an attempt) and its mail waits until the session is restored or `agent(session='')` clears it. |
+| `hub` | `true` | Give sessions the hub's `send`. `false` for an agent whose own world already has a send path, so it has one, not two. |
+
+A resident of a client like astryx is typically: its own `pool`, `keep: forever`, a `workspace` that is its home on
+the host, a long `max_turn_s`, and a harness spec with `resume: true`, `hub: false` and a `session_meta` that pins its
+MCP world to its home's file.
