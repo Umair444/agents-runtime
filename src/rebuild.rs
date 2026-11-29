@@ -34,6 +34,12 @@ fn head(id: i64, from: &str, to: Option<&str>, thread: &str, reply_to: Option<i6
     h
 }
 
+/// `raw` framing: the bodies alone, in order, for a client whose messages already carry their own envelope (an astryx
+/// resident's wakes are rendered <channel> tags; its charter is its home's CLAUDE.md). No runtime ids or senders beside them.
+pub fn raw(msgs: &[WireMsg]) -> String {
+    msgs.iter().map(|m| m.body.trim_end()).collect::<Vec<_>>().join("\n\n")
+}
+
 pub fn prompt(agent: &str, charter: &str, memory: Option<&str>, history: &[HistMsg], msgs: &[WireMsg], first_turn: bool) -> String {
     let mut s = String::with_capacity(charter.len() + 2048 + msgs.iter().map(|m| m.body.len() + 96).sum::<usize>());
     if first_turn {
@@ -75,6 +81,14 @@ pub fn prompt(agent: &str, charter: &str, memory: Option<&str>, history: &[HistM
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raw_is_the_bodies_alone() {
+        let m = |id, body: &str| WireMsg { id, from: "astryx-ear".into(), thread: "t".into(), reply_to: None, body: body.into() };
+        let s = raw(&[m(11, "<channel source=\"astryx\" msg_id=\"5\">\nhi\n</channel>\n"), m(12, "<channel msg_id=\"6\">\nyo\n</channel>")]);
+        assert_eq!(s, "<channel source=\"astryx\" msg_id=\"5\">\nhi\n</channel>\n\n<channel msg_id=\"6\">\nyo\n</channel>");
+        assert!(!s.contains("#11") && !s.contains("astryx-ear"), "no runtime id or sender beside the client's envelope");
+    }
 
     fn m(id: i64, body: &str) -> WireMsg {
         WireMsg { id, from: "owner".into(), thread: "t".into(), reply_to: None, body: body.into() }

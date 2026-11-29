@@ -48,6 +48,11 @@ pub struct HarnessSpec {
     /// world already has one send path must not get a second): the session's MCP servers are the client's alone
     #[serde(default = "default_true")]
     pub hub: bool,
+    /// how a turn's mail is put to the session: "wire" (default: the charter and history on a new session, each
+    /// message under a header naming its id and sender) or "raw" (the bodies alone: the client's messages carry their
+    /// own envelope, and the harness's own files carry the charter)
+    #[serde(default)]
+    pub framing: String,
 }
 
 /// The error a failed resume starts with: the dispatcher ends that turn `held`.
@@ -142,6 +147,10 @@ impl Pool {
 
     pub fn has(&self, harness: &str) -> bool {
         self.specs.contains_key(harness)
+    }
+
+    pub fn raw(&self, harness: &str) -> bool {
+        self.specs.get(harness).map_or(false, |s| s.framing == "raw")
     }
 
     pub fn streams(&self, harness: &str) -> bool {

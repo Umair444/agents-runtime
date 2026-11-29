@@ -139,6 +139,7 @@ Description: `Create or update an agent in your tenant (the charter is who it is
 | `stop` | boolean | no | `true` kills it now and keeps it down; its mail waits. `false` brings it back. See {doc}`keep` |
 | `workspace` | string | no | its working directory on the runtime host, accepted only under a root the operator declared (`ARUN_WORKSPACE_ROOTS`, `:`-separated); `''` clears it. A new directory drops the stored session |
 | `session` | string | no | adopt a session the harness already stored: a harness spec with `resume` loads it on the next turn. `''` forgets it |
+| `retain` | string | no | `all` (default) or `none`: once a turn is done with them, the runtime keeps only a hash and the length of the agent's delivered mail and none of its step text (within a minute) |
 | `max_turn_s` | integer | no | its own turn ceiling, 30 to 86400 seconds (default `ARUN_MAX_TURN_S`) |
 
 A credential that does not exist in your tenant, belongs to another client, or was stored by the operator and is not shared is refused. A bound credential routes the agent's model calls through the gateway.

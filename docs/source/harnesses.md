@@ -261,6 +261,7 @@ Three more fields of a harness spec, for long-lived agents whose world is not th
 |---|---|---|
 | `session_meta` | none | ACP `_meta` sent with every `session/new` and `session/load`, its strings templated with `{workspace}`, `{agent}` and `{model}`. For options ACP has no field for: claude-agent-acp reads `_meta.claudeCode.options` (for example `strictMcpConfig: true` with `extraArgs: {"mcp-config": "{workspace}/.mcp.json"}`, so the session's MCP servers are exactly that file's and not the login user's). |
 | `resume` | `false` | When the process does not hold the agent's session and `rt.agent.session_id` names one, reopen it with `session/load` (the harness must advertise `loadSession`). The conversation survives a restart or a reap. A load that fails never opens a new session in its place: the turn ends `held` (never an attempt) and its mail waits until the session is restored or `agent(session='')` clears it. |
+| `framing` | `wire` | `raw` puts a turn's mail to the session as the bodies alone, with no runtime header: for a client whose messages carry their own envelope and whose harness reads its charter from its own files. |
 | `hub` | `true` | Give sessions the hub's `send`. `false` for an agent whose own world already has a send path, so it has one, not two. |
 
 A resident of a client like astryx is typically: its own `pool`, `keep: forever`, a `workspace` that is its home on

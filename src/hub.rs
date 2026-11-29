@@ -189,6 +189,7 @@ pub fn tools_for(p: &Principal) -> Vec<Value> {
                     "turn_token_cap": {"type": "integer"}, "retire": {"type": "boolean"},
                     "keep": {"type": "string", "description": "turn | <seconds> | forever | auto | default"}, "stop": {"type": "boolean"},
                     "session": {"type": "string", "description": "adopt a session the harness already stored (a resume harness loads it on the next turn instead of opening a new one); '' forgets it"},
+                    "retain": {"type": "string", "description": "all (default) | none: keep only a hash and length of its mail and no step text once a turn is done with them"},
                     "max_turn_s": {"type": "integer", "description": "its own turn ceiling, 30..86400 seconds (default: the runtime's)"},
                     "workspace": {"type": "string", "description": "its working directory on the runtime host; only under a root the operator declared (ARUN_WORKSPACE_ROOTS). '' clears it"}}}}),
         ],
@@ -520,6 +521,12 @@ async fn agent_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Value, a
     let stop = a.get("stop").and_then(Value::as_bool);
     let workspace = arg_str(a, "workspace");
     let max_turn = a.get("max_turn_s").and_then(Value::as_i64);
+    let retain = arg_str(a, "retain");
+    if let Some(r) = retain.as_deref() {
+        if r != "all" && r != "none" {
+            return Err(format!("retain '{r}': expected all or none"));
+        }
+    }
     if let Some(n) = max_turn {
         if !(30..=86400).contains(&n) {
             return Err(format!("max_turn_s {n}: expected 30..86400"));
@@ -598,8 +605,10 @@ async fn agent_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Value, a
             "UPDATE rt.agent SET charter = coalesce($3, charter), memory = coalesce($4, memory), harness = coalesce($5, harness), model = coalesce($6, model), \
                                  credential = coalesce($7, credential), pool = coalesce($8, pool), turn_token_cap = coalesce($9, turn_token_cap), servers = coalesce($10, servers), \
                                  client = coalesce(client, $11), \
-                                 session_id = CASE WHEN $5::text IS NOT NULL OR $6::text IS NOT NULL OR $7::text IS NOT NULL OR $8::text IS NOT NULL OR $10::jsonb IS NOT NULL THEN NULL ELSE session_id END \
-             WHERE tenant = $1 AND name = $2",   // a changed body or servers ends the current session: the next turn opens a new one
+                                 session_id = CASE WHEN $5::text IS DISTINCT FROM NULL AND $5::text IS DISTINCT FROM harness OR $6::text IS DISTINCT FROM NULL AND $6::text IS DISTINCT FROM model \
+                                                    OR $7::text IS DISTINCT FROM NULL AND $7::text IS DISTINCT FROM credential OR $8::text IS DISTINCT FROM NULL AND $8::text IS DISTINCT FROM pool \
+                                                    OR $10::jsonb IS DISTINCT FROM NULL AND $10::jsonb IS DISTINCT FROM servers THEN NULL ELSE session_id END \
+             WHERE tenant = $1 AND name = $2",   // a CHANGED body or servers ends the current session (a client re-stating the same values keeps it: measured, a bridge restart re-put every resident and cleared its session)
             &[&tenant, &name, &arg_str(a, "charter"), &arg_str(a, "memory"), &arg_str(a, "harness"), &arg_str(a, "model"), &arg_str(a, "credential"), &arg_str(a, "pool"), &cap, &servers, &client],
         )
         .await
@@ -614,6 +623,9 @@ async fn agent_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Value, a
             return Err("session: an id, at most 200 characters, no whitespace".into());
         }
         tx.execute("UPDATE rt.agent SET session_id = NULLIF($3, '') WHERE tenant = $1 AND name = $2", &[&tenant, &name, &sid]).await.map_err(|e| e.to_string())?;
+    }
+    if let Some(r) = &retain {
+        tx.execute("UPDATE rt.agent SET retain = NULLIF($3, 'all') WHERE tenant = $1 AND name = $2", &[&tenant, &name, r]).await.map_err(|e| e.to_string())?;
     }
     if let Some(n) = max_turn {
         tx.execute("UPDATE rt.agent SET max_turn_s = $3 WHERE tenant = $1 AND name = $2", &[&tenant, &name, &(n as i32)]).await.map_err(|e| e.to_string())?;

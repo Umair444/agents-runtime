@@ -428,7 +428,7 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync:
     } else {
         Vec::new()
     };
-    let mut text = rebuild::prompt(&c.agent, &charter, memory.as_deref(), &history, &msgs, created);
+    let mut text = if pool.raw(&c.key.harness) { rebuild::raw(&msgs) } else { rebuild::prompt(&c.agent, &charter, memory.as_deref(), &history, &msgs, created) };
     if !prior.is_empty() {
         // a1 W1(b): the earlier attempt's sends are shown as this agent's OWN past tool calls, not as an instruction
         // block; an instruction failed both ways on the bench (told not to resend: resent 2/2; told "sent": stopped 1/1)
@@ -693,6 +693,7 @@ async fn open(cfg: &Cfg, pool: &Arc<Pool>, db: &pg::Client, key: &ProcKey, agent
 /// `forever` agent with no session anywhere live is warmed here (a process and a session, no prompt: zero tokens).
 async fn reconcile(db: &pg::Client, cfg: &Cfg, pool: &Arc<Pool>) -> Result<(), pg::Error> {
     pool.reap_dead().await;
+    forget(db).await?;
     let host = lifecycle::Host::read();
     let views = pool.snapshot().await;
     let (tenants, names): (Vec<String>, Vec<String>) = views.iter().map(|v| (v.key.tenant.clone(), v.agent.clone())).unzip();
@@ -778,6 +779,38 @@ async fn reconcile(db: &pg::Client, cfg: &Cfg, pool: &Arc<Pool>) -> Result<(), p
             }
             pool.warming.lock().unwrap().remove(&(tenant, name));
         });
+    }
+    Ok(())
+}
+
+/// retain = 'none' (1.4): once a turn is done with its words, keep only a hash and a length. Delivered mail to or from
+/// such an agent, and the steps of its ended turns. Pending mail keeps its body (a turn still needs it). Once a minute.
+async fn forget(db: &pg::Client) -> Result<(), pg::Error> {
+    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    {
+        let mut last = LAST.lock().unwrap();
+        if last.map_or(false, |t| t.elapsed() < Duration::from_secs(60)) {
+            return Ok(());
+        }
+        *last = Some(std::time::Instant::now());
+    }
+    let m = db
+        .execute(
+            "UPDATE rt.message m SET body_sha = encode(sha256(convert_to(m.body, 'UTF8')), 'hex'), body_len = length(m.body), body = '' \
+             FROM rt.agent a WHERE a.retain = 'none' AND m.tenant = a.tenant AND (m.to_agent = a.name OR m.from_agent = a.name) \
+               AND m.status = 'delivered' AND m.body <> ''",
+            &[],
+        )
+        .await?;
+    let s = db
+        .execute(
+            "UPDATE rt.step s SET content = '', update = NULL FROM rt.turn t JOIN rt.agent a ON a.tenant = t.tenant AND a.name = t.agent \
+             WHERE a.retain = 'none' AND s.turn_id = t.id AND t.ended_at IS NOT NULL AND (s.content <> '' OR s.update IS NOT NULL)",
+            &[],
+        )
+        .await?;
+    if m + s > 0 {
+        eprintln!("lifecycle: retain=none: {m} message body(ies) and {s} step(s) emptied (hash and length kept)");
     }
     Ok(())
 }

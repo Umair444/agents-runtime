@@ -135,6 +135,26 @@ async fn the_client_contract() {
     let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "keep": "120"})).await;
     assert!(!err && r["keep"] == "120", "{r}");
     m.tool(&tok_a, "agent", json!({"name": "bot", "keep": "default"})).await;
+    // re-stating the same body keeps the session; changing it ends it (1.3.1: a client that re-puts on restart must not cause amnesia)
+    db.execute("UPDATE rt.agent SET session_id = 'ses_keep' WHERE tenant = $1 AND name = 'bot'", &[&tenant]).await.unwrap();
+    let cur: (String, String) = { let r = db.query_one("SELECT harness, model FROM rt.agent WHERE tenant = $1 AND name = 'bot'", &[&tenant]).await.unwrap(); (r.get(0), r.get(1)) };
+    m.tool(&tok_a, "agent", json!({"name": "bot", "harness": cur.0, "model": cur.1, "pool": "shared"})).await;
+    let sid: Option<String> = db.query_one("SELECT session_id FROM rt.agent WHERE tenant = $1 AND name = 'bot'", &[&tenant]).await.unwrap().get(0);
+    assert_eq!(sid.as_deref(), Some("ses_keep"), "the same values re-stated keep the session");
+    m.tool(&tok_a, "agent", json!({"name": "bot", "model": "m-other"})).await;
+    let sid: Option<String> = db.query_one("SELECT session_id FROM rt.agent WHERE tenant = $1 AND name = 'bot'", &[&tenant]).await.unwrap().get(0);
+    assert_eq!(sid, None, "a changed model ends the session");
+    m.tool(&tok_a, "agent", json!({"name": "bot", "model": cur.1})).await;
+    // retain (1.4): validated; 'all' is stored as the default (NULL)
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "retain": "some"})).await;
+    assert!(err && r.as_str().unwrap_or("").contains("retain 'some'"), "{r}");
+    let (err, _) = m.tool(&tok_a, "agent", json!({"name": "bot", "retain": "none"})).await;
+    assert!(!err);
+    let rv: Option<String> = db.query_one("SELECT retain FROM rt.agent WHERE tenant = $1 AND name = 'bot'", &[&tenant]).await.unwrap().get(0);
+    assert_eq!(rv.as_deref(), Some("none"));
+    m.tool(&tok_a, "agent", json!({"name": "bot", "retain": "all"})).await;
+    let rv: Option<String> = db.query_one("SELECT retain FROM rt.agent WHERE tenant = $1 AND name = 'bot'", &[&tenant]).await.unwrap().get(0);
+    assert_eq!(rv, None);
     // workspace (1.3): a host path is accepted only under a root the operator declared; the test runtime declares none
     let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "workspace": "/etc"})).await;
     assert!(err && r.as_str().unwrap_or("").contains("ARUN_WORKSPACE_ROOTS"), "{r}");

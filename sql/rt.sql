@@ -231,3 +231,14 @@ ALTER TABLE rt.agent ADD COLUMN IF NOT EXISTS max_turn_s integer;
 DO $$ BEGIN
   ALTER TABLE rt.agent ADD CONSTRAINT agent_max_turn_range CHECK (max_turn_s IS NULL OR max_turn_s BETWEEN 30 AND 86400);
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- 1.4: retain = what the runtime keeps of an agent's words once a turn is done with them. 'all' (NULL, the default)
+-- keeps the record; 'none' keeps only a hash and the length: the body of every delivered message to or from it, and
+-- the text and raw update of every step of its ended turns, are emptied within a minute (for a client whose own
+-- record is elsewhere and whose mail may carry tier content: review pass 18, S3)
+ALTER TABLE rt.agent ADD COLUMN IF NOT EXISTS retain text;
+DO $$ BEGIN
+  ALTER TABLE rt.agent ADD CONSTRAINT agent_retain_form CHECK (retain IS NULL OR retain IN ('all', 'none'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+ALTER TABLE rt.message ADD COLUMN IF NOT EXISTS body_sha text;
+ALTER TABLE rt.message ADD COLUMN IF NOT EXISTS body_len integer;
