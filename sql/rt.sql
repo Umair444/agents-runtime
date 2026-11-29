@@ -221,3 +221,13 @@ ALTER TABLE rt.agent ADD COLUMN IF NOT EXISTS warm_by text;
 DO $$ BEGIN
   ALTER TABLE rt.agent ADD CONSTRAINT agent_keep_form CHECK (keep IS NULL OR keep IN ('turn', 'forever', 'auto') OR keep ~ '^[0-9]{1,9}$');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- 1.3: the agent's working directory on the runtime host (its session cwd), when not workspaces/<name>. Accepted only
+-- when it lies under a root the OPERATOR declared (ARUN_WORKSPACE_ROOTS); checked again by the dispatcher before use.
+ALTER TABLE rt.agent ADD COLUMN IF NOT EXISTS workspace text;
+-- 1.3: the agent's own turn ceiling in seconds (NULL = ARUN_MAX_TURN_S): a long-lived agent's real turns can run
+-- for an hour, and a fenced turn counts as an attempt (review pass 17, R2)
+ALTER TABLE rt.agent ADD COLUMN IF NOT EXISTS max_turn_s integer;
+DO $$ BEGIN
+  ALTER TABLE rt.agent ADD CONSTRAINT agent_max_turn_range CHECK (max_turn_s IS NULL OR max_turn_s BETWEEN 30 AND 86400);
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;

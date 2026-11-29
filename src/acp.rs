@@ -119,10 +119,25 @@ impl Client {
     }
 
     /// session/new with the agent's workspace and its MCP servers; returns the session id and the config options.
-    pub async fn new_session(&self, cwd: &str, mcp_servers: Value) -> Result<(String, Value)> {
-        let r = self.call("session/new", json!({"cwd": cwd, "mcpServers": mcp_servers})).await?;
+    pub async fn new_session(&self, cwd: &str, mcp_servers: Value, meta: Option<&Value>) -> Result<(String, Value)> {
+        let mut p = json!({"cwd": cwd, "mcpServers": mcp_servers});
+        if let Some(m) = meta {
+            p["_meta"] = m.clone();
+        }
+        let r = self.call("session/new", p).await?;
         let id = r.get("sessionId").and_then(Value::as_str).ok_or("session/new: no sessionId")?.to_string();
         Ok((id, r.get("configOptions").cloned().unwrap_or(Value::Null)))
+    }
+
+    /// Reopen a session the harness stored (ACP `session/load`, when the harness advertises loadSession). Its history
+    /// is replayed as session/update notifications with no sink registered, so they are dropped here.
+    pub async fn load_session(&self, session: &str, cwd: &str, mcp_servers: Value, meta: Option<&Value>) -> Result<Value> {
+        let mut p = json!({"sessionId": session, "cwd": cwd, "mcpServers": mcp_servers});
+        if let Some(m) = meta {
+            p["_meta"] = m.clone();
+        }
+        let r = self.call("session/load", p).await?;
+        Ok(r.get("configOptions").cloned().unwrap_or(Value::Null))
     }
 
     /// Select the agent's model where the harness exposes a `model` config option (DSH does; others fix it per process).

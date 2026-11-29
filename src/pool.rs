@@ -34,6 +34,33 @@ pub struct HarnessSpec {
     /// point at the gateway (opencode: its provider baseURL). The home dies with the process.
     #[serde(default)]
     pub gateway_files: HashMap<String, String>,
+    /// ACP `_meta` sent with every session/new and session/load of this harness, its strings templated with
+    /// `{workspace}`, `{agent}` and `{model}`. For harness options ACP has no field for (claude-agent-acp reads
+    /// `_meta.claudeCode.options`: strictMcpConfig, an mcp-config file, disallowedTools, permissionMode).
+    #[serde(default)]
+    pub session_meta: Option<Value>,
+    /// reopen the agent's stored session (rt.agent.session_id) with session/load when this process does not hold it,
+    /// instead of opening a new one: the conversation survives a restart or a reap. It costs the stored context on the
+    /// next prompt, so it is for long-lived agents; off by default.
+    #[serde(default)]
+    pub resume: bool,
+    /// give sessions the hub (the `send` tool). false = the client delivers and replies on its own wire (an agent whose
+    /// world already has one send path must not get a second): the session's MCP servers are the client's alone
+    #[serde(default = "default_true")]
+    pub hub: bool,
+}
+
+/// The error a failed resume starts with: the dispatcher ends that turn `held`.
+pub const RESUME_FAILED: &str = "resume failed";
+
+/// `{workspace}`, `{agent}`, `{model}` in every string of a template.
+fn fill(v: &Value, workspace: &str, agent: &str, model: &str) -> Value {
+    match v {
+        Value::String(s) => Value::String(s.replace("{workspace}", workspace).replace("{agent}", agent).replace("{model}", model)),
+        Value::Array(a) => Value::Array(a.iter().map(|x| fill(x, workspace, agent, model)).collect()),
+        Value::Object(o) => Value::Object(o.iter().map(|(k, x)| (k.clone(), fill(x, workspace, agent, model))).collect()),
+        other => other.clone(),
+    }
 }
 fn default_true() -> bool {
     true
@@ -234,8 +261,28 @@ impl Pool {
             }
         }
         on_create().await?;
-        let mcp = mcp_servers(&self.hub_url, token, servers);
-        let (sid, options) = p.client.new_session(workspace, mcp).await?;
+        let spec = &self.specs[&key.harness];
+        let mcp = if spec.hub { mcp_servers(&self.hub_url, token, servers) } else { client_servers(servers) };
+        let meta = spec.session_meta.as_ref().map(|m| fill(m, workspace, agent, &key.model));
+        // resume: the stored session, if the harness can load it; a load that fails opens a new session instead
+        if let (true, Some(old), true) = (spec.resume, expected, p.client.caps.get("loadSession").and_then(Value::as_bool).unwrap_or(false)) {
+            match p.client.load_session(old, workspace, mcp.clone(), meta.as_ref()).await {
+                Ok(options) => {
+                    if spec.model_via == "option" {
+                        p.client.set_model(old, &options, &key.model).await?;
+                    }
+                    let in_flight = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    let primed = Arc::new(std::sync::atomic::AtomicBool::new(true));   // it already holds its charter and history
+                    p.sessions.lock().await.insert(agent.to_string(), Sess { id: old.to_string(), in_flight: in_flight.clone(), primed: primed.clone(), born: std::time::Instant::now() });
+                    eprintln!("pool: {agent}: session {old} resumed (session/load)");
+                    return Ok(Handle { proc_: p.clone(), sid: old.to_string(), in_flight, primed, created: true });
+                }
+                // a resume harness never opens a new session in place of the stored one: that would be amnesia with no
+                // alarm. The turn ends `held` (never an attempt); the operator restores the session or clears session_id
+                Err(e) => return Err(format!("{RESUME_FAILED}: session {old} ({e}); clear the agent's session_id to start it fresh")),
+            }
+        }
+        let (sid, options) = p.client.new_session(workspace, mcp, meta.as_ref()).await?;
         if self.specs[&key.harness].model_via == "option" {
             p.client.set_model(&sid, &options, &key.model).await?;
         }
@@ -337,6 +384,12 @@ impl Pool {
 /// The ACP `mcpServers` for a session: the hub first (the agent's own token), then the client's servers for this agent
 /// as stored on rt.agent (`[{name, url, headers: {k: v}}]`), converted to ACP's `headers: [{name, value}]`. Entries
 /// without a name or url are dropped. The harness calls these servers directly; the runtime is not in that path.
+/// The client's servers alone, for a harness spec with `hub: false`.
+pub fn client_servers(servers: Option<&Value>) -> Value {
+    let all = mcp_servers("", "", servers);
+    Value::Array(all.as_array().map(|a| a[1..].to_vec()).unwrap_or_default())
+}
+
 pub fn mcp_servers(hub_url: &str, token: &str, servers: Option<&Value>) -> Value {
     let mut out = vec![json!({"type": "http", "name": "wire", "url": hub_url,
                               "headers": [{"name": "Authorization", "value": format!("Bearer {token}")}]})];

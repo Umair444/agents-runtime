@@ -135,6 +135,9 @@ async fn the_client_contract() {
     let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "keep": "120"})).await;
     assert!(!err && r["keep"] == "120", "{r}");
     m.tool(&tok_a, "agent", json!({"name": "bot", "keep": "default"})).await;
+    // workspace (1.3): a host path is accepted only under a root the operator declared; the test runtime declares none
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "workspace": "/etc"})).await;
+    assert!(err && r.as_str().unwrap_or("").contains("ARUN_WORKSPACE_ROOTS"), "{r}");
     let (err, r) = m.tool(&tok_a, "agent", json!({"name": "half", "charter": "x"})).await;
     assert!(err && r.as_str().unwrap().contains("needs charter, harness and model"));
     let bot = m.read(&tok_a, "rt://agent/bot").await.unwrap();

@@ -47,6 +47,8 @@ struct Claim {
     agent: String,
     lo: i64,
     hi: i64,
+    /// the agent's own ceiling, else the runtime's
+    max_turn: Duration,
 }
 
 pub async fn run(cfg: Cfg, pool: Arc<Pool>) {
@@ -184,7 +186,7 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
             "WITH inbox AS ( \
                SELECT tenant, to_agent, min(id) AS lo, max(id) AS hi FROM rt.message \
                WHERE status = 'pending' GROUP BY tenant, to_agent) \
-             SELECT a.tenant, a.name, a.harness, a.model, a.pool, i.lo, i.hi, a.turn_token_cap, a.credential \
+             SELECT a.tenant, a.name, a.harness, a.model, a.pool, i.lo, i.hi, a.turn_token_cap, a.credential, a.max_turn_s \
              FROM inbox i JOIN rt.agent a ON a.tenant = i.tenant AND a.name = i.to_agent \
              WHERE a.stopped_at IS NULL \
                AND (a.warm_by IS NULL OR a.warm_by = $2 OR NOT EXISTS (SELECT 1 FROM rt.runtime r WHERE r.id = a.warm_by AND r.heartbeat_at > now() - make_interval(secs => $3))) \
@@ -201,6 +203,7 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
         let (lo, hi): (i64, i64) = (r.get(5), r.get(6));
         let token_cap: Option<i64> = r.get(7);
         let credential: String = r.get(8);
+        let max_turn = r.get::<_, Option<i32>>(9).map_or(cfg.max_turn, |s| Duration::from_secs(s.max(30) as u64));
         // a harness this runtime lacks may exist on another runtime sharing the database: the row is left for it, and
         // said once per agent, not once per poll
         if !pool.has(&harness) {
@@ -248,7 +251,7 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
             )
             .await?
             .get(0);
-        claims.push(Claim { turn_id: id, token_cap, key: ProcKey { tenant, pool: pname, harness, model, credential }, agent, lo, hi });
+        claims.push(Claim { turn_id: id, token_cap, key: ProcKey { tenant, pool: pname, harness, model, credential }, agent, lo, hi, max_turn });
     }
     tx.commit().await?;
     for c in claims {
@@ -351,7 +354,9 @@ async fn turn_outcome(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, t0: std::time::Ins
                     .await
                     .map(|r| (r.get(0), r.get(1)))
                     .unwrap_or((0, 0));
-                let reason = if reason == "stopped" { reason } else if turn_cap > 0 { "budget" } else if daily_cap > 0 { "held" } else { reason };
+                // a stored session that could not be resumed is state outside the span (a transcript, HOME), like the daily
+                // cap: `held`, never an attempt; the mail waits for the operator's fix (review pass 17, R7)
+                let reason = if reason == "stopped" { reason } else if detail.starts_with(crate::pool::RESUME_FAILED) { "held" } else if turn_cap > 0 { "budget" } else if daily_cap > 0 { "held" } else { reason };
                 let detail = match (turn_cap, daily_cap) {
                     (0, 0) => detail.clone(),
                     (t, 0) => format!("{detail}; the gateway refused {t} call(s): turn token cap"),
@@ -450,7 +455,7 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync:
     let hb = {
         let stop = stop.clone();
         let (beats, spent, dsn, every, lease_s, ceiling_s, turn_id) =
-            (beats.clone(), spent.clone(), cfg.dsn.clone(), cfg.lease / 3, cfg.lease.as_secs_f64(), cfg.max_turn.as_secs_f64(), c.turn_id);
+            (beats.clone(), spent.clone(), cfg.dsn.clone(), cfg.lease / 3, cfg.lease.as_secs_f64(), c.max_turn.as_secs_f64(), c.turn_id);
         tokio::spawn(async move {
             let Ok(db) = pg::connect(&dsn).await else { return };
             let mut seen = 0;
@@ -503,7 +508,7 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync:
     let sid_p = sid.clone();
     let prompt = proc_.client.prompt(&sid_p, &text, sink);
     tokio::pin!(prompt);
-    let backstop = cfg.max_turn + cfg.lease;
+    let backstop = c.max_turn + cfg.lease;
     let res = tokio::select! {
         r = tokio::time::timeout(backstop, &mut prompt) => r,
         why = fence_rx => {
@@ -654,11 +659,16 @@ fn usage_of(u: &Value) -> Option<Usage> {
 /// known, and a send is fenced to that pair (review Q3).
 async fn open(cfg: &Cfg, pool: &Arc<Pool>, db: &pg::Client, key: &ProcKey, agent: &str) -> Result<crate::pool::Handle, String> {
     let who = db
-        .query_one("SELECT servers, session_id FROM rt.agent WHERE tenant = $1 AND name = $2", &[&key.tenant, &agent])
+        .query_one("SELECT servers, session_id, workspace FROM rt.agent WHERE tenant = $1 AND name = $2", &[&key.tenant, &agent])
         .await
         .map_err(|e| format!("read agent: {e}"))?;
-    let (servers, expected): (Option<Value>, Option<String>) = (who.get(0), who.get(1));
-    let ws = cfg.workspaces.join(agent);
+    let (servers, expected, own): (Option<Value>, Option<String>, Option<String>) = (who.get(0), who.get(1), who.get(2));
+    // an agent's own workspace, re-checked against THIS runtime's roots (the hub that accepted it may be another process)
+    let ws = match own {
+        Some(w) if crate::lifecycle::workspace_allowed(&w, &std::env::var("ARUN_WORKSPACE_ROOTS").unwrap_or_default()) => PathBuf::from(w),
+        Some(w) => return Err(format!("workspace '{w}' is not under this runtime's ARUN_WORKSPACE_ROOTS")),
+        None => cfg.workspaces.join(agent),
+    };
     std::fs::create_dir_all(&ws).map_err(|e| format!("workspace: {e}"))?;
     let ws = ws.to_string_lossy().into_owned();
     let token = pg::token();

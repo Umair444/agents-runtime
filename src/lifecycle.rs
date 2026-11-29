@@ -34,6 +34,16 @@ impl Keep {
     }
 }
 
+/// Is `path` an absolute directory path under one of the operator's roots (ARUN_WORKSPACE_ROOTS, ':'-separated)?
+/// No root declared = no override is allowed. Lexical: '..' and relative paths are refused outright.
+pub fn workspace_allowed(path: &str, roots: &str) -> bool {
+    let p = std::path::Path::new(path);
+    if !p.is_absolute() || p.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::CurDir)) {
+        return false;
+    }
+    roots.split(':').filter(|r| r.starts_with('/') && r.len() > 1).any(|r| p.starts_with(std::path::Path::new(r)) && p != std::path::Path::new(r))
+}
+
 /// What the host can spare, read once per reconcile pass.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Host {
@@ -145,6 +155,19 @@ mod tests {
         assert_eq!(decide(&Keep::Auto, s(false, 120, false), QUIET, D), Decision::Keep);
         assert_eq!(decide(&Keep::Auto, s(false, 120, false), HOT, D), Decision::Drop("idle under host pressure"));
         assert_eq!(decide(&Keep::Auto, s(false, 600, false), QUIET, D), Decision::Drop("idle"));
+    }
+
+    #[test]
+    fn workspace_roots() {
+        let roots = "/srv/org/homes:/data/ws";
+        assert!(workspace_allowed("/srv/org/homes/seed", roots));
+        assert!(workspace_allowed("/data/ws/a/b", roots));
+        assert!(!workspace_allowed("/srv/org/homes", roots), "the root itself is no agent's home");
+        assert!(!workspace_allowed("/srv/org/homesick/x", roots), "a prefix that is not a path component");
+        assert!(!workspace_allowed("/srv/org/homes/../../etc", roots));
+        assert!(!workspace_allowed("srv/org/homes/seed", roots));
+        assert!(!workspace_allowed("/etc", roots));
+        assert!(!workspace_allowed("/srv/org/homes/seed", ""), "no root declared: no override");
     }
 
     #[test]

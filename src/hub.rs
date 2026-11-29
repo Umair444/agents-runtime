@@ -187,7 +187,10 @@ pub fn tools_for(p: &Principal) -> Vec<Value> {
                     "servers": {"type": "array", "items": {"type": "object", "required": ["name", "url"], "properties": {
                         "name": {"type": "string"}, "url": {"type": "string"}, "headers": {"type": "object", "additionalProperties": {"type": "string"}}}}},
                     "turn_token_cap": {"type": "integer"}, "retire": {"type": "boolean"},
-                    "keep": {"type": "string", "description": "turn | <seconds> | forever | auto | default"}, "stop": {"type": "boolean"}}}}),
+                    "keep": {"type": "string", "description": "turn | <seconds> | forever | auto | default"}, "stop": {"type": "boolean"},
+                    "session": {"type": "string", "description": "adopt a session the harness already stored (a resume harness loads it on the next turn instead of opening a new one); '' forgets it"},
+                    "max_turn_s": {"type": "integer", "description": "its own turn ceiling, 30..86400 seconds (default: the runtime's)"},
+                    "workspace": {"type": "string", "description": "its working directory on the runtime host; only under a root the operator declared (ARUN_WORKSPACE_ROOTS). '' clears it"}}}}),
         ],
     }
 }
@@ -374,7 +377,8 @@ async fn send_agent(db: &mut pg::Client, token: &str, a: &Value, lease_s: f64, c
         return Err("the turn ended while sending; nothing was sent".into());
     }
     tx.execute(
-        "UPDATE rt.turn SET heartbeat_at = now(), lease_until = least(now() + make_interval(secs => $2), started_at + make_interval(secs => $3)) WHERE id = $1 AND ended_at IS NULL",
+        "UPDATE rt.turn SET heartbeat_at = now(), lease_until = least(now() + make_interval(secs => $2), started_at + make_interval(secs => \
+           coalesce((SELECT a.max_turn_s FROM rt.agent a WHERE a.tenant = rt.turn.tenant AND a.name = rt.turn.agent)::float8, $3))) WHERE id = $1 AND ended_at IS NULL",
         &[&turn_id, &lease_s, &ceiling_s],
     )
     .await
@@ -514,6 +518,18 @@ async fn agent_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Value, a
         Some(k) => return Err(format!("keep '{k}': expected turn, <seconds>, forever, auto or default")),
     };
     let stop = a.get("stop").and_then(Value::as_bool);
+    let workspace = arg_str(a, "workspace");
+    let max_turn = a.get("max_turn_s").and_then(Value::as_i64);
+    if let Some(n) = max_turn {
+        if !(30..=86400).contains(&n) {
+            return Err(format!("max_turn_s {n}: expected 30..86400"));
+        }
+    }
+    if let Some(w) = workspace.as_deref().filter(|w| !w.is_empty()) {
+        if !crate::lifecycle::workspace_allowed(w, &std::env::var("ARUN_WORKSPACE_ROOTS").unwrap_or_default()) {
+            return Err(format!("workspace '{w}' is not under a root the operator declared (ARUN_WORKSPACE_ROOTS)"));
+        }
+    }
     let tx = db.transaction().await.map_err(|e| e.to_string())?;
     let owner: Option<String> = tx
         .query_opt("SELECT client FROM rt.client_name WHERE tenant = $1 AND name = $2", &[&tenant, &name])
@@ -588,6 +604,19 @@ async fn agent_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Value, a
         )
         .await
         .map_err(|e| e.to_string())?;
+    }
+    if let Some(w) = &workspace {
+        // a new directory is a new session: the harness's stored sessions are keyed by cwd
+        tx.execute("UPDATE rt.agent SET workspace = NULLIF($3, ''), session_id = NULL WHERE tenant = $1 AND name = $2 AND workspace IS DISTINCT FROM NULLIF($3, '')", &[&tenant, &name, w]).await.map_err(|e| e.to_string())?;
+    }
+    if let Some(sid) = arg_str(a, "session") {
+        if sid.len() > 200 || sid.contains(char::is_whitespace) {
+            return Err("session: an id, at most 200 characters, no whitespace".into());
+        }
+        tx.execute("UPDATE rt.agent SET session_id = NULLIF($3, '') WHERE tenant = $1 AND name = $2", &[&tenant, &name, &sid]).await.map_err(|e| e.to_string())?;
+    }
+    if let Some(n) = max_turn {
+        tx.execute("UPDATE rt.agent SET max_turn_s = $3 WHERE tenant = $1 AND name = $2", &[&tenant, &name, &(n as i32)]).await.map_err(|e| e.to_string())?;
     }
     if let Some(k) = &keep {
         tx.execute("UPDATE rt.agent SET keep = $3 WHERE tenant = $1 AND name = $2", &[&tenant, &name, k]).await.map_err(|e| e.to_string())?;
