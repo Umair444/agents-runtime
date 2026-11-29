@@ -199,6 +199,21 @@ async fn the_client_contract() {
     assert_eq!((r["acked"].as_i64(), r["messages"].as_array().unwrap().len()), (Some(1), 0));
     let st: String = db.query_one("SELECT status FROM rt.message WHERE id = $1", &[&m3]).await.unwrap().get(0);
     assert_eq!(st, "delivered");
+    // wait: an empty read with wait holds the call open and returns as soon as mail lands; with nothing, after the wait
+    let t0 = std::time::Instant::now();
+    let (_, r) = m.tool(&tok_a, "receive", json!({"after": m3, "wait": 0.6})).await;
+    assert!(r["messages"].as_array().unwrap().is_empty() && t0.elapsed() >= std::time::Duration::from_millis(550), "{r}");
+    let (db2, tenant2) = (pg::connect(&dsn).await.unwrap(), tenant.clone());
+    let late = tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        db2.query_one("INSERT INTO rt.message (tenant, from_agent, to_agent, thread, body) VALUES ($1, 'bot', 'alice', 't1', 'late') RETURNING id", &[&tenant2]).await.unwrap().get::<_, i64>(0)
+    });
+    let t0 = std::time::Instant::now();
+    let (_, r) = m.tool(&tok_a, "receive", json!({"after": m3, "wait": 10})).await;
+    let m4 = late.await.unwrap();
+    assert_eq!(r["messages"][0]["id"].as_i64(), Some(m4), "{r}");
+    assert!(t0.elapsed() < std::time::Duration::from_secs(3), "the long-poll returned on arrival, not at its deadline");
+    m.tool(&tok_a, "receive", json!({"after": m4})).await;
 
     // an agent session token: one tool, send fenced to its live turn, rt.sent written; no resources
     let (stok, sid) = (pg::token(), "ses_1");

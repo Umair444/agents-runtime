@@ -171,6 +171,7 @@ pub fn tools_for(p: &Principal) -> Vec<Value> {
                 "description": "Your mail: pending messages addressed to the names you own, oldest first. Delivery is AT LEAST ONCE: rows stay pending until you pass after = the last id you processed, which acks every row up to it.",
                 "inputSchema": {"type": "object", "properties": {
                     "after": {"type": "integer", "description": "ack everything with id <= after, then return what follows"},
+                    "wait": {"type": "number", "description": "seconds to hold the call open (max 30) while nothing is pending: a long-poll"},
                     "limit": {"type": "integer", "description": "default 50, max 500"}}}}),
             json!({
                 "name": "credential",
@@ -456,6 +457,9 @@ async fn claim_name(tx: &tokio_postgres::Transaction<'_>, tenant: &str, client: 
 async fn receive(db: &mut pg::Client, tenant: &str, client: &str, a: &Value) -> Result<Value, String> {
     let after = a.get("after").and_then(Value::as_i64);
     let limit = a.get("limit").and_then(Value::as_i64).unwrap_or(50).clamp(1, 500);
+    // wait: long-poll up to this many seconds (max 30) while nothing is pending, so a client never loops on an empty read
+    let wait = a.get("wait").and_then(Value::as_f64).unwrap_or(0.0).clamp(0.0, 30.0);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs_f64(wait);
     let tx = db.transaction().await.map_err(|e| e.to_string())?;
     let acked = match after {
         Some(n) => tx
@@ -468,8 +472,10 @@ async fn receive(db: &mut pg::Client, tenant: &str, client: &str, a: &Value) -> 
             .map_err(|e| e.to_string())?,
         None => 0,
     };
-    let rows = tx
-        .query(
+    tx.commit().await.map_err(|e| e.to_string())?;
+    let rows = loop {
+        let rows = db
+            .query(
             "SELECT m.id, m.from_agent, m.to_agent, m.thread, m.reply_to, m.body, m.created_at FROM rt.message m \
              WHERE m.tenant = $1 AND m.status = 'pending' AND m.id > $3 \
                AND EXISTS (SELECT 1 FROM rt.client_name c WHERE c.tenant = m.tenant AND c.name = m.to_agent AND c.client = $2) \
@@ -478,7 +484,11 @@ async fn receive(db: &mut pg::Client, tenant: &str, client: &str, a: &Value) -> 
         )
         .await
         .map_err(|e| e.to_string())?;
-    tx.commit().await.map_err(|e| e.to_string())?;
+        if !rows.is_empty() || std::time::Instant::now() >= deadline {
+            break rows;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    };
     let messages: Vec<Value> = rows
         .iter()
         .map(|r| {

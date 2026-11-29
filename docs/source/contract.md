@@ -85,6 +85,7 @@ Description: `Your mail: pending messages addressed to the names you own, oldest
 |---|---|---|---|
 | `after` | integer | no | ack everything with id <= after, then return what follows |
 | `limit` | integer | no | default 50, max 500 |
+| `wait` | number | no | seconds to hold the call open while nothing is pending, clamped to 0 to 30: a long-poll that returns as soon as mail lands |
 
 `limit` is clamped to 1 to 500. Only rows addressed to names your client owns are acked or returned. With no `after`, nothing is acked.
 
