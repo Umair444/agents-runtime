@@ -180,13 +180,14 @@ pub fn tools_for(p: &Principal) -> Vec<Value> {
                     "name": {"type": "string"}, "base_url": {"type": "string"}, "secret": {"type": "string"}, "daily_token_cap": {"type": "integer"}}}}),
             json!({
                 "name": "agent",
-                "description": "Create or update an agent in your tenant (the charter is who it is; harness and model are its body). servers = your own MCP servers for it: [{name, url, headers}]. retire = true removes it; its pending mail becomes yours to receive.",
+                "description": "Create or update an agent in your tenant (the charter is who it is; harness and model are its body). servers = your own MCP servers for it: [{name, url, headers}]. retire = true removes it; its pending mail becomes yours to receive. keep = how long its harness session stays alive: 'turn' (torn down after every turn), '<seconds>' (warm that long after its last turn), 'forever' (started now, never reaped, restarted if it dies), 'auto' (the runtime decides from host load), 'default' (the runtime's window). stop = true kills it now and keeps it down (its live turn ends 'stopped', its mail waits, nothing is lost); stop = false brings it back.",
                 "inputSchema": {"type": "object", "required": ["name"], "properties": {
                     "name": {"type": "string"}, "charter": {"type": "string"}, "harness": {"type": "string"}, "model": {"type": "string"},
                     "credential": {"type": "string"}, "pool": {"type": "string"}, "memory": {"type": "string"},
                     "servers": {"type": "array", "items": {"type": "object", "required": ["name", "url"], "properties": {
                         "name": {"type": "string"}, "url": {"type": "string"}, "headers": {"type": "object", "additionalProperties": {"type": "string"}}}}},
-                    "turn_token_cap": {"type": "integer"}, "retire": {"type": "boolean"}}}}),
+                    "turn_token_cap": {"type": "integer"}, "retire": {"type": "boolean"},
+                    "keep": {"type": "string", "description": "turn | <seconds> | forever | auto | default"}, "stop": {"type": "boolean"}}}}),
         ],
     }
 }
@@ -505,6 +506,14 @@ async fn agent_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Value, a
     if name.contains('/') || name.contains(char::is_whitespace) {
         return Err("name may not contain '/' or whitespace".into());
     }
+    // keep: refused at the door when malformed ('default' clears it to the runtime's window)
+    let keep: Option<Option<String>> = match arg_str(a, "keep") {
+        None => None,
+        Some(k) if k == "default" => Some(None),
+        Some(k) if crate::lifecycle::Keep::valid(&k) => Some(Some(k.to_string())),
+        Some(k) => return Err(format!("keep '{k}': expected turn, <seconds>, forever, auto or default")),
+    };
+    let stop = a.get("stop").and_then(Value::as_bool);
     let tx = db.transaction().await.map_err(|e| e.to_string())?;
     let owner: Option<String> = tx
         .query_opt("SELECT client FROM rt.client_name WHERE tenant = $1 AND name = $2", &[&tenant, &name])
@@ -580,10 +589,23 @@ async fn agent_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Value, a
         .await
         .map_err(|e| e.to_string())?;
     }
+    if let Some(k) = &keep {
+        tx.execute("UPDATE rt.agent SET keep = $3 WHERE tenant = $1 AND name = $2", &[&tenant, &name, k]).await.map_err(|e| e.to_string())?;
+    }
+    // the runtime holding it sees a stop on its next lifecycle pass (≤ 1 s): its live turn is fenced, its session dropped
+    let stop_sql = match stop {
+        Some(true) => Some("UPDATE rt.agent SET stopped_at = coalesce(stopped_at, now()), warm_by = NULL WHERE tenant = $1 AND name = $2"),
+        Some(false) => Some("UPDATE rt.agent SET stopped_at = NULL WHERE tenant = $1 AND name = $2"),
+        None => None,
+    };
+    if let Some(q) = stop_sql {
+        tx.execute(q, &[&tenant, &name]).await.map_err(|e| e.to_string())?;
+    }
     // the name is now the agent's: a client that owned it hands it over
     tx.execute("DELETE FROM rt.client_name WHERE tenant = $1 AND name = $2", &[&tenant, &name]).await.map_err(|e| e.to_string())?;
+    let st = tx.query_one("SELECT keep, stopped_at IS NOT NULL FROM rt.agent WHERE tenant = $1 AND name = $2", &[&tenant, &name]).await.map_err(|e| e.to_string())?;
     tx.commit().await.map_err(|e| e.to_string())?;
-    Ok(json!({"name": name, "created": !exists}))
+    Ok(json!({"name": name, "created": !exists, "keep": st.get::<_, Option<String>>(0).unwrap_or_else(|| "default".into()), "stopped": st.get::<_, bool>(1)}))
 }
 
 /// A client's provider key: stored for the gateway, never read back. Owned by the client that stored it.
@@ -668,13 +690,14 @@ async fn read_resource(db: &pg::Client, tenant: &str, uri: &str) -> Result<Optio
     match parts.as_slice() {
         ["agent", name] => {
             let r = db
-                .query_opt("SELECT charter, memory, harness, model, pool, turn_token_cap, servers, created_at, session_id IS NOT NULL FROM rt.agent WHERE tenant = $1 AND name = $2", &[&tenant, name])
+                .query_opt("SELECT charter, memory, harness, model, pool, turn_token_cap, servers, created_at, session_id IS NOT NULL, coalesce(keep, 'default'), stopped_at FROM rt.agent WHERE tenant = $1 AND name = $2", &[&tenant, name])
                 .await
                 .map_err(e)?;
             Ok(r.map(|r| {
                 json!({"name": name, "charter": r.get::<_, String>(0), "memory": r.get::<_, Option<String>>(1), "harness": r.get::<_, String>(2), "model": r.get::<_, String>(3),
                        "pool": r.get::<_, String>(4), "turn_token_cap": r.get::<_, Option<i64>>(5), "servers": redact_servers(r.get::<_, Option<Value>>(6)),
-                       "created_at": r.get::<_, chrono::DateTime<chrono::Utc>>(7).to_rfc3339(), "has_session": r.get::<_, bool>(8)})
+                       "created_at": r.get::<_, chrono::DateTime<chrono::Utc>>(7).to_rfc3339(), "has_session": r.get::<_, bool>(8),
+                       "keep": r.get::<_, String>(9), "stopped_at": r.get::<_, Option<chrono::DateTime<chrono::Utc>>>(10).map(|t| t.to_rfc3339())})
             }))
         }
         ["agent", name, "turns"] => {

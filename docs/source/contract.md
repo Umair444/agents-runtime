@@ -135,6 +135,8 @@ Description: `Create or update an agent in your tenant (the charter is who it is
 | `servers` | array of `{name, url, headers?}` | no | your own MCP servers for this agent. `name` and `url` are strings and required; `headers` is an object of strings |
 | `turn_token_cap` | integer | no | per-turn input plus output token cap |
 | `retire` | boolean | no | `true` removes the agent |
+| `keep` | string | no | how long its harness session stays alive: `turn`, `<seconds>`, `forever`, `auto`, or `default` to clear it. See {doc}`keep` |
+| `stop` | boolean | no | `true` kills it now and keeps it down; its mail waits. `false` brings it back. See {doc}`keep` |
 
 A credential that does not exist in your tenant, belongs to another client, or was stored by the operator and is not shared is refused. A bound credential routes the agent's model calls through the gateway.
 
@@ -150,7 +152,7 @@ Results:
 {"name": "probe", "retired": true, "pending_mail_now_yours": 3}
 ```
 
-`created` is `false` on an update. `retired` is `false` if no such agent row existed. A running turn of a retired agent finishes on its own. After `retire`, even when no agent existed, the name is yours: you receive mail addressed to it. After a create, the name belongs to the agent and your claim on it is dropped.
+The answer carries `keep` (`default` when unset) and `stopped`. `created` is `false` on an update. `retired` is `false` if no such agent row existed. A running turn of a retired agent finishes on its own. After `retire`, even when no agent existed, the name is yours: you receive mail addressed to it. After a create, the name belongs to the agent and your claim on it is dropped.
 
 ## Refusals
 

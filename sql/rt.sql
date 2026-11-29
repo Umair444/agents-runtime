@@ -207,3 +207,17 @@ CREATE TABLE IF NOT EXISTS rt.proc (
 );
 ALTER TABLE rt.call ADD COLUMN IF NOT EXISTS note text;   -- why a 402 was refused: turn_cap | daily_cap (review K1)
 ALTER TABLE rt.call ADD COLUMN IF NOT EXISTS pgid int;   -- the calling process (review L1): shared calls are credited to a turn only from its own process
+
+-- 1.3 lifecycle: how long an agent's harness session (and so its process) stays alive, and the operator's stop.
+--   keep        NULL = the runtime's default idle window (ARUN_KEEP_IDLE_S) · 'turn' = torn down after every turn ·
+--               '<seconds>' = kept warm that long after its last turn · 'forever' = started eagerly, never reaped,
+--               restarted if it dies (run and forget) · 'auto' = the runtime decides from host pressure (lifecycle.rs)
+--   stopped_at  set by agent(stop=true): its live turn is fenced (stop_reason 'stopped', its mail stays pending and
+--               never counts as an attempt), its session is dropped, nothing is claimed or warmed until stop=false
+--   warm_by     the runtime holding a forever agent's warm session: claims prefer it, so one host keeps one session
+ALTER TABLE rt.agent ADD COLUMN IF NOT EXISTS keep text;
+ALTER TABLE rt.agent ADD COLUMN IF NOT EXISTS stopped_at timestamptz;
+ALTER TABLE rt.agent ADD COLUMN IF NOT EXISTS warm_by text;
+DO $$ BEGIN
+  ALTER TABLE rt.agent ADD CONSTRAINT agent_keep_form CHECK (keep IS NULL OR keep IN ('turn', 'forever', 'auto') OR keep ~ '^[0-9]{1,9}$');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;

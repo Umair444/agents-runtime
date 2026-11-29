@@ -4,6 +4,7 @@
 //! span that fails max_attempts times is quarantined, visibly, and the agent wakes on the rest.
 
 use crate::acp::Usage;
+use crate::lifecycle::{self, Decision, Keep};
 use crate::pool::{Pool, ProcKey};
 use crate::{pg, rebuild};
 use serde_json::{json, Value};
@@ -34,6 +35,8 @@ pub struct Cfg {
     pub cancel_grace: Duration,
     /// a lease whose owner has not beaten for this long is an orphan the SQL expiry may end (review R3)
     pub orphan: Duration,
+    /// an agent with no `keep` of its own stays warm this long after its last turn (ARUN_KEEP_IDLE_S)
+    pub keep_idle: Duration,
 }
 
 #[derive(Clone)]
@@ -80,7 +83,14 @@ pub async fn run(cfg: Cfg, pool: Arc<Pool>) {
             }
         }
     });
+    let mut reconciled = std::time::Instant::now() - Duration::from_secs(60);
     loop {
+        if reconciled.elapsed() >= Duration::from_secs(1) {
+            reconciled = std::time::Instant::now();
+            if let Err(e) = reconcile(&db, &cfg, &pool).await {
+                eprintln!("lifecycle: {e}");
+            }
+        }
         if let Err(e) = tick(&mut db, &cfg, &pool, &sem, &live, &skipped).await {
             eprintln!("dispatch: {e}");
             if let Ok(c) = pg::connect(&cfg.dsn).await {
@@ -176,11 +186,13 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
                WHERE status = 'pending' GROUP BY tenant, to_agent) \
              SELECT a.tenant, a.name, a.harness, a.model, a.pool, i.lo, i.hi, a.turn_token_cap, a.credential \
              FROM inbox i JOIN rt.agent a ON a.tenant = i.tenant AND a.name = i.to_agent \
-             WHERE NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.ended_at IS NULL) \
+             WHERE a.stopped_at IS NULL \
+               AND (a.warm_by IS NULL OR a.warm_by = $2 OR NOT EXISTS (SELECT 1 FROM rt.runtime r WHERE r.id = a.warm_by AND r.heartbeat_at > now() - make_interval(secs => $3))) \
+               AND NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.ended_at IS NULL) \
                AND NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.stop_reason = 'infra' AND t.ended_at > now() - interval '30 seconds') \
                AND NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.stop_reason = 'held' AND t.ended_at > now() - interval '10 minutes') \
              ORDER BY i.lo LIMIT $1 FOR UPDATE OF a SKIP LOCKED",
-            &[&free],
+            &[&free, &cfg.owner, &cfg.orphan.as_secs_f64()],
         )
         .await?;
     let mut claims = Vec::new();
@@ -195,6 +207,11 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
             if skipped.lock().unwrap().insert(format!("{tenant}/{agent}/{harness}")) {
                 eprintln!("dispatch: {agent}: no harness '{harness}' configured here; its mail waits for a runtime that has it");
             }
+            continue;
+        }
+        // a forever agent whose session is being warmed right now: its mail waits a pass, or the turn would open a second
+        // session beside the warm one and the two openers would overwrite each other's hub token (measured: lab F2)
+        if pool.warming.lock().unwrap().contains(&(tenant.clone(), agent.clone())) {
             continue;
         }
         if !credential.is_empty() && !pool.gated(&harness) {
@@ -280,7 +297,15 @@ async fn quarantine(tx: &tokio_postgres::Transaction<'_>, tenant: &str, agent: &
 
 async fn turn(cfg: Cfg, pool: Arc<Pool>, c: Claim, _permit: OwnedSemaphorePermit) {
     let t0 = std::time::Instant::now();
-    match turn_inner(&cfg, &pool, &c).await {
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    pool.stops.lock().unwrap().insert((c.key.tenant.clone(), c.agent.clone()), stop.clone());
+    turn_outcome(&cfg, &pool, &c, t0, stop).await;
+    pool.stops.lock().unwrap().remove(&(c.key.tenant.clone(), c.agent.clone()));
+}
+
+async fn turn_outcome(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, t0: std::time::Instant, stop: Arc<std::sync::atomic::AtomicBool>) {
+    let (cfg, pool, c) = (cfg.clone(), pool.clone(), c.clone());
+    match turn_inner(&cfg, &pool, &c, stop).await {
         Ok((stop, usage, session, n)) => {
             match close_ok(&cfg.dsn, &c, &stop, usage.clone(), &session).await {
                 Ok(true) => {
@@ -326,7 +351,7 @@ async fn turn(cfg: Cfg, pool: Arc<Pool>, c: Claim, _permit: OwnedSemaphorePermit
                     .await
                     .map(|r| (r.get(0), r.get(1)))
                     .unwrap_or((0, 0));
-                let reason = if turn_cap > 0 { "budget" } else if daily_cap > 0 { "held" } else { reason };
+                let reason = if reason == "stopped" { reason } else if turn_cap > 0 { "budget" } else if daily_cap > 0 { "held" } else { reason };
                 let detail = match (turn_cap, daily_cap) {
                     (0, 0) => detail.clone(),
                     (t, 0) => format!("{detail}; the gateway refused {t} call(s): turn token cap"),
@@ -348,7 +373,7 @@ async fn turn(cfg: Cfg, pool: Arc<Pool>, c: Claim, _permit: OwnedSemaphorePermit
 /// (stop reason, usage, session id, steps written)
 type TurnOk = (String, Option<Usage>, String, i32);
 
-async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim) -> Result<TurnOk, (&'static str, String)> {
+async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync::atomic::AtomicBool>) -> Result<TurnOk, (&'static str, String)> {
     let db = pg::connect(&cfg.dsn).await.map_err(|e| ("infra", format!("db: {e}")))?;
     let rows = db
         .query(
@@ -373,31 +398,14 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim) -> Result<TurnOk, (&
         .map_err(|e| ("infra", format!("read prior sends: {e}")))?;
     // identity is the row: charter and memory are text on rt.agent, never a path (a client without a filesystem is a client)
     let who = db
-        .query_one("SELECT charter, memory, servers, session_id FROM rt.agent WHERE tenant = $1 AND name = $2", &[&c.key.tenant, &c.agent])
+        .query_one("SELECT charter, memory FROM rt.agent WHERE tenant = $1 AND name = $2", &[&c.key.tenant, &c.agent])
         .await
         .map_err(|e| ("infra", format!("read agent: {e}")))?;
-    let (charter, memory, servers, expected): (String, Option<String>, Option<Value>, Option<String>) = (who.get(0), who.get(1), who.get(2), who.get(3));
-    let ws = cfg.workspaces.join(&c.agent);
-    std::fs::create_dir_all(&ws).map_err(|e| ("infra", format!("workspace: {e}")))?;
-    let ws = ws.to_string_lossy().into_owned();
-
-    // the hub token rides in the session's MCP headers, so it is minted only when a session is created; the session
-    // id is recorded beside it once known, and a send is fenced to that pair (review Q3)
-    let token = pg::token();
-    let (proc_, sid, in_flight, created) = pool
-        .session_with(&c.key, &c.agent, &ws, &token, servers.as_ref(), expected.as_deref(), || async {
-            db.execute("UPDATE rt.agent SET token = $3, session_id = NULL WHERE tenant = $1 AND name = $2", &[&c.key.tenant, &c.agent, &token])
-                .await
-                .map(|_| ())
-                .map_err(|e| e.to_string())
-        })
-        .await
-        .map_err(|e| ("infra", e))?;
-    if created {
-        db.execute("UPDATE rt.agent SET session_id = $3 WHERE tenant = $1 AND name = $2", &[&c.key.tenant, &c.agent, &sid])
-            .await
-            .map_err(|e| ("infra", format!("record session: {e}")))?;
-    }
+    let (charter, memory): (String, Option<String>) = (who.get(0), who.get(1));
+    let h = open(cfg, pool, &db, &c.key, &c.agent).await.map_err(|e| ("infra", e))?;
+    let (proc_, sid, in_flight, primed) = (h.proc_, h.sid, h.in_flight, h.primed);
+    // a session not yet given its charter (new, or warmed before any mail) gets it and the wire's history now
+    let created = !primed.load(Ordering::Acquire);
     // a fresh session gets the wire's recent history with this agent (both directions): the wire is the record,
     // so a rebuild on any harness starts from what the agent was told and what it said
     let history = if created {
@@ -440,6 +448,7 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim) -> Result<TurnOk, (&
     let streams = pool.streams(&c.key.harness);   // a1 S1: no progress lease for a harness that emits nothing mid-turn
     let cap = c.token_cap.map(|n| n.max(0) as u64);
     let hb = {
+        let stop = stop.clone();
         let (beats, spent, dsn, every, lease_s, ceiling_s, turn_id) =
             (beats.clone(), spent.clone(), cfg.dsn.clone(), cfg.lease / 3, cfg.lease.as_secs_f64(), cfg.max_turn.as_secs_f64(), c.turn_id);
         tokio::spawn(async move {
@@ -450,6 +459,10 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim) -> Result<TurnOk, (&
             loop {
                 for _ in 0..per_beat {
                     tokio::time::sleep(fast).await;
+                    if stop.load(Ordering::Acquire) {           // stopped by its client or the operator (lifecycle)
+                        let _ = fence_tx.send("stopped");
+                        return;
+                    }
                     if let Some(cap) = cap {
                         if spent.load(Ordering::Relaxed) > cap {   // a1 Y2/Z1: the per-turn token cap, from streamed usage
                             let _ = fence_tx.send("budget");
@@ -505,7 +518,8 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim) -> Result<TurnOk, (&
             hb.abort();
             collector.abort();
             let why = why.unwrap_or("fenced");
-            let reason = if why == "budget" { "budget" } else { "expired" };   // both count as attempts on the span
+            // budget and expired count as attempts on the span; stopped never does, and its mail stays pending
+            let reason = match why { "budget" => "budget", "stopped" => "stopped", _ => "expired" };
             return Err((reason, format!("{why}; cancel {}", if acked { "acknowledged" } else { "not acknowledged: harness killed" })));
         }
     };
@@ -518,6 +532,7 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim) -> Result<TurnOk, (&
                 Ok(Ok(r)) => r,
                 _ => (None, 0),
             };
+            primed.store(true, Ordering::Release);
             Ok((stop, usage.or(streamed), sid, steps))
         }
         Ok(Err(e)) => {
@@ -634,6 +649,129 @@ fn usage_of(u: &Value) -> Option<Usage> {
 
 /// The close, one transaction: the lease row ends (fenced: zero rows → nothing is written, Ok(false)) and the span's
 /// rows are delivered. The steps were written while the turn ran.
+/// The agent's session in its process, opened if it has none: shared by a turn and a warm. The hub token rides in the
+/// session's MCP headers, so it is minted only when a session is created; the session id is recorded beside it once
+/// known, and a send is fenced to that pair (review Q3).
+async fn open(cfg: &Cfg, pool: &Arc<Pool>, db: &pg::Client, key: &ProcKey, agent: &str) -> Result<crate::pool::Handle, String> {
+    let who = db
+        .query_one("SELECT servers, session_id FROM rt.agent WHERE tenant = $1 AND name = $2", &[&key.tenant, &agent])
+        .await
+        .map_err(|e| format!("read agent: {e}"))?;
+    let (servers, expected): (Option<Value>, Option<String>) = (who.get(0), who.get(1));
+    let ws = cfg.workspaces.join(agent);
+    std::fs::create_dir_all(&ws).map_err(|e| format!("workspace: {e}"))?;
+    let ws = ws.to_string_lossy().into_owned();
+    let token = pg::token();
+    let h = pool
+        .session_with(key, agent, &ws, &token, servers.as_ref(), expected.as_deref(), || async {
+            db.execute("UPDATE rt.agent SET token = $3, session_id = NULL WHERE tenant = $1 AND name = $2", &[&key.tenant, &agent, &token])
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        })
+        .await?;
+    if h.created {
+        db.execute("UPDATE rt.agent SET session_id = $3 WHERE tenant = $1 AND name = $2", &[&key.tenant, &agent, &h.sid])
+            .await
+            .map_err(|e| format!("record session: {e}"))?;
+    }
+    Ok(h)
+}
+
+/// The lifecycle pass (once a second): every session this runtime holds is judged by its agent's `keep` (lifecycle::
+/// decide) and released when let go; a stopped agent's live turn is fenced; empty and dead processes are reaped; every
+/// `forever` agent with no session anywhere live is warmed here (a process and a session, no prompt: zero tokens).
+async fn reconcile(db: &pg::Client, cfg: &Cfg, pool: &Arc<Pool>) -> Result<(), pg::Error> {
+    pool.reap_dead().await;
+    let host = lifecycle::Host::read();
+    let views = pool.snapshot().await;
+    let (tenants, names): (Vec<String>, Vec<String>) = views.iter().map(|v| (v.key.tenant.clone(), v.agent.clone())).unzip();
+    let rows = db
+        .query(
+            "SELECT a.tenant, a.name, a.keep, a.stopped_at IS NOT NULL, a.harness, a.model, a.pool, a.credential,                     extract(epoch FROM now() - (SELECT max(t.ended_at) FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name))::float8,                     EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.ended_at IS NULL),                     a.warm_by IS NULL OR a.warm_by = $3 OR NOT EXISTS (SELECT 1 FROM rt.runtime r WHERE r.id = a.warm_by AND r.heartbeat_at > now() - make_interval(secs => $4))              FROM rt.agent a              WHERE a.keep = 'forever' OR a.stopped_at IS NOT NULL OR (a.tenant, a.name) IN (SELECT * FROM unnest($1::text[], $2::text[]))",
+            &[&tenants, &names, &cfg.owner, &cfg.orphan.as_secs_f64()],
+        )
+        .await?;
+    let mut by: HashMap<(String, String), &tokio_postgres::Row> = HashMap::new();
+    for r in &rows {
+        by.insert((r.get(0), r.get(1)), r);
+    }
+    for v in &views {
+        let Some(r) = by.get(&(v.key.tenant.clone(), v.agent.clone())) else {
+            pool.release(&v.key, &v.agent).await;   // retired: nothing will ever prompt this session again
+            continue;
+        };
+        let (keep, stopped): (Option<String>, bool) = (r.get(2), r.get(3));
+        let now_key = ProcKey { tenant: r.get(0), pool: r.get(6), harness: r.get(4), model: r.get(5), credential: r.get(7) };
+        let since_turn = r.get::<_, Option<f64>>(8).map(|s| Duration::from_secs_f64(s.max(0.0)));
+        let idle = since_turn.map_or(v.born.elapsed(), |d| d.min(v.born.elapsed()));
+        let keep = Keep::parse(keep.as_deref(), cfg.keep_idle);
+        let decision = if !v.busy && now_key != v.key {
+            Decision::Drop("its harness, model, pool or credential changed")
+        } else {
+            lifecycle::decide(&keep, lifecycle::Sess { busy: v.busy, idle, stopped }, host, cfg.keep_idle)
+        };
+        if let Decision::Drop(why) = decision {
+            pool.release(&v.key, &v.agent).await;
+            if keep == Keep::Forever || stopped {
+                db.execute("UPDATE rt.agent SET warm_by = NULL WHERE tenant = $1 AND name = $2 AND warm_by = $3", &[&v.key.tenant, &v.agent, &cfg.owner]).await?;
+            }
+            eprintln!("lifecycle: {} released ({why}; idle {:.0}s, keep {keep:?})", v.agent, idle.as_secs_f64());
+        }
+    }
+    // a stopped agent's live turn here: raise its flag, the turn's fast loop fences within a quarter second
+    for r in &rows {
+        if r.get::<_, bool>(3) && r.get::<_, bool>(9) {
+            if let Some(f) = pool.stops.lock().unwrap().get(&(r.get::<_, String>(0), r.get::<_, String>(1))) {
+                f.store(true, Ordering::Release);
+            }
+        }
+    }
+    let reaped = pool.reap_empty(Duration::from_secs(10)).await;
+    if reaped > 0 {
+        eprintln!("lifecycle: {reaped} harness process(es) with no kept session reaped");
+    }
+    // warm: forever, not stopped, no live turn, no session here, no other live runtime warming it, a harness we serve
+    for r in &rows {
+        let (tenant, name, keep, stopped): (String, String, Option<String>, bool) = (r.get(0), r.get(1), r.get(2), r.get(3));
+        let (harness, credential): (String, String) = (r.get(4), r.get(7));
+        if keep.as_deref() != Some("forever") || stopped || r.get::<_, bool>(9) || !r.get::<_, bool>(10) {
+            continue;
+        }
+        if !pool.has(&harness) || (!credential.is_empty() && !pool.gated(&harness)) || pool.holds(&tenant, &name).await {
+            continue;
+        }
+        if !pool.warming.lock().unwrap().insert((tenant.clone(), name.clone())) {
+            continue;   // a warm is already under way
+        }
+        let claimed = db
+            .execute(
+                "UPDATE rt.agent a SET warm_by = $3 WHERE tenant = $1 AND name = $2 AND keep = 'forever' AND stopped_at IS NULL                    AND (warm_by IS NULL OR warm_by = $3 OR NOT EXISTS (SELECT 1 FROM rt.runtime r WHERE r.id = a.warm_by AND r.heartbeat_at > now() - make_interval(secs => $4)))",
+                &[&tenant, &name, &cfg.owner, &cfg.orphan.as_secs_f64()],
+            )
+            .await?;
+        if claimed == 0 {
+            pool.warming.lock().unwrap().remove(&(tenant, name));
+            continue;
+        }
+        let key = ProcKey { tenant: tenant.clone(), pool: r.get(6), harness, model: r.get(5), credential };
+        let (cfg, pool) = (cfg.clone(), pool.clone());
+        tokio::spawn(async move {
+            let t0 = std::time::Instant::now();
+            let r = match pg::connect(&cfg.dsn).await {
+                Ok(db) => open(&cfg, &pool, &db, &key, &name).await.map(|_| ()),
+                Err(e) => Err(format!("db: {e}")),
+            };
+            match r {
+                Ok(()) => eprintln!("lifecycle: {name} warm on {}/{} (forever) in {:.1}s", key.harness, key.model, t0.elapsed().as_secs_f64()),
+                Err(e) => eprintln!("lifecycle: {name}: warm failed: {e}; retried next pass"),
+            }
+            pool.warming.lock().unwrap().remove(&(tenant, name));
+        });
+    }
+    Ok(())
+}
+
 async fn close_ok(dsn: &str, c: &Claim, stop: &str, usage: Option<Usage>, session: &str) -> Result<bool, pg::Error> {
     let mut db = pg::connect(dsn).await?;
     let tx = db.transaction().await?;

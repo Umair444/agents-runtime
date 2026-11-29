@@ -54,6 +54,7 @@ impl Cfg {
                 owner: format!("{}-{}-{}", std::fs::read_to_string("/etc/hostname").map(|h| h.trim().to_string()).unwrap_or_else(|_| "host".into()), std::process::id(), &pg::token()[..8]),
                 cancel_grace: Duration::from_secs(secs("ARUN_CANCEL_GRACE_S", 20)),
                 orphan: Duration::from_secs(secs("ARUN_ORPHAN_S", 15)),
+                keep_idle: Duration::from_secs(secs("ARUN_KEEP_IDLE_S", 900)),
             },
         })
     }

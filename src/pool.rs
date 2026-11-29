@@ -56,6 +56,26 @@ pub struct Sess {
     pub id: String,
     /// set while a prompt is in flight; a busy session is never handed to a second turn (review R5)
     pub in_flight: Arc<std::sync::atomic::AtomicBool>,
+    /// the charter and history have been given (a session warmed before any mail has not had them yet)
+    pub primed: Arc<std::sync::atomic::AtomicBool>,
+    pub born: std::time::Instant,
+}
+
+/// A session handed to a turn (or warmed): `created` = opened by this call; `primed` = already given its charter.
+pub struct Handle {
+    pub proc_: Arc<Proc>,
+    pub sid: String,
+    pub in_flight: Arc<std::sync::atomic::AtomicBool>,
+    pub primed: Arc<std::sync::atomic::AtomicBool>,
+    pub created: bool,
+}
+
+/// One session, as the reconciler reads the pool.
+pub struct SessView {
+    pub key: ProcKey,
+    pub agent: String,
+    pub busy: bool,
+    pub born: std::time::Instant,
 }
 
 pub struct Proc {
@@ -64,6 +84,8 @@ pub struct Proc {
     pub sessions: Mutex<HashMap<String, Sess>>,
     /// the ephemeral home of a gateway-mode process; removed when the process is dropped
     pub home: Option<std::path::PathBuf>,
+    /// last handed to a turn or a warm: an empty process younger than the grace is still being set up, never reaped
+    pub touched: std::sync::Mutex<std::time::Instant>,
 }
 
 pub struct Pool {
@@ -75,11 +97,15 @@ pub struct Pool {
     /// this runtime's id: stamped on gateway tokens so attribution never crosses hosts, and on rt.proc rows
     owner: String,
     dsn: String,
+    /// (tenant, agent) → the stop flag of its live turn: the reconciler raises it, the turn's fast loop fences on it
+    pub stops: std::sync::Mutex<HashMap<(String, String), Arc<std::sync::atomic::AtomicBool>>>,
+    /// (tenant, agent) whose forever session is being opened right now
+    pub warming: std::sync::Mutex<std::collections::HashSet<(String, String)>>,
 }
 
 impl Pool {
     pub fn new(specs: HashMap<String, HarnessSpec>, hub_url: String, gateway: Option<(String, String)>, owner: String, dsn: String) -> Self {
-        Pool { specs, procs: Mutex::default(), hub_url, gateway, owner, dsn }
+        Pool { specs, procs: Mutex::default(), hub_url, gateway, owner, dsn, stops: Default::default(), warming: Default::default() }
     }
 
     /// Can this harness run with its key held by the gateway?
@@ -97,6 +123,7 @@ impl Pool {
 
     async fn proc_for(&self, key: &ProcKey, cwd: &str) -> acp::Result<Arc<Proc>> {
         if let Some(p) = self.procs.lock().await.get(key) {
+            *p.touched.lock().unwrap() = std::time::Instant::now();
             return Ok(p.clone());
         }
         let spec = self.specs.get(&key.harness).ok_or_else(|| format!("no harness spec '{}'", key.harness))?;
@@ -179,15 +206,15 @@ impl Pool {
             client.caps.get("loadSession").and_then(Value::as_bool).unwrap_or(false),
             client.caps.get("mcpCapabilities").map(|m| m.to_string()).unwrap_or_default()
         );
-        let p = Arc::new(Proc { client, sessions: Mutex::default(), home });
+        let p = Arc::new(Proc { client, sessions: Mutex::default(), home, touched: std::sync::Mutex::new(std::time::Instant::now()) });
         // a second task may have raced us: keep the first, drop ours
         let mut procs = self.procs.lock().await;
         Ok(procs.entry(key.clone()).or_insert(p).clone())
     }
 
     /// The agent's session in its process, created on first use. `on_create` runs (and must succeed) before a new
-    /// session is opened: that is where the token the session will present is recorded. Returns (proc, sessionId, created_now).
-    pub async fn session_with<F, Fut>(&self, key: &ProcKey, agent: &str, workspace: &str, token: &str, servers: Option<&Value>, expected: Option<&str>, on_create: F) -> acp::Result<(Arc<Proc>, String, Arc<std::sync::atomic::AtomicBool>, bool)>
+    /// session is opened: that is where the token the session will present is recorded.
+    pub async fn session_with<F, Fut>(&self, key: &ProcKey, agent: &str, workspace: &str, token: &str, servers: Option<&Value>, expected: Option<&str>, on_create: F) -> acp::Result<Handle>
     where
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = std::result::Result<(), String>>,
@@ -201,7 +228,7 @@ impl Pool {
                 }
                 // the agent row names the session it expects (NULL after agent() changed servers/body): any other is stale
                 if expected == Some(s.id.as_str()) {
-                    return Ok((p.clone(), s.id.clone(), s.in_flight.clone(), false));
+                    return Ok(Handle { proc_: p.clone(), sid: s.id.clone(), in_flight: s.in_flight.clone(), primed: s.primed.clone(), created: false });
                 }
                 sessions.remove(agent);
             }
@@ -213,8 +240,9 @@ impl Pool {
             p.client.set_model(&sid, &options, &key.model).await?;
         }
         let in_flight = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        p.sessions.lock().await.insert(agent.to_string(), Sess { id: sid.clone(), in_flight: in_flight.clone() });
-        Ok((p.clone(), sid, in_flight, true))
+        let primed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        p.sessions.lock().await.insert(agent.to_string(), Sess { id: sid.clone(), in_flight: in_flight.clone(), primed: primed.clone(), born: std::time::Instant::now() });
+        Ok(Handle { proc_: p.clone(), sid, in_flight, primed, created: true })
     }
 
     /// Forget an agent's session (after a failed turn the next one starts clean).
@@ -222,6 +250,70 @@ impl Pool {
         if let Some(p) = self.procs.lock().await.get(key) {
             p.sessions.lock().await.remove(agent);
         }
+    }
+
+    /// Every session in every process, for the reconciler.
+    pub async fn snapshot(&self) -> Vec<SessView> {
+        let procs: Vec<(ProcKey, Arc<Proc>)> = self.procs.lock().await.iter().map(|(k, p)| (k.clone(), p.clone())).collect();
+        let mut out = Vec::new();
+        for (key, p) in procs {
+            for (agent, s) in p.sessions.lock().await.iter() {
+                out.push(SessView { key: key.clone(), agent: agent.clone(), busy: s.in_flight.load(std::sync::atomic::Ordering::Acquire), born: s.born });
+            }
+        }
+        out
+    }
+
+    /// Does this agent hold a session here (in any process)?
+    pub async fn holds(&self, tenant: &str, agent: &str) -> bool {
+        let procs: Vec<Arc<Proc>> = self.procs.lock().await.iter().filter(|(k, _)| k.tenant == tenant).map(|(_, p)| p.clone()).collect();
+        for p in procs {
+            if p.sessions.lock().await.contains_key(agent) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Drop a session the policy let go. The harness keeps no handle open: ACP has no session close, so its memory is
+    /// freed when the process goes, which happens once no session in it is kept (reap_empty).
+    pub async fn release(&self, key: &ProcKey, agent: &str) {
+        if let Some(p) = self.procs.lock().await.get(key).cloned() {
+            let mut sessions = p.sessions.lock().await;
+            if let Some(s) = sessions.get(agent) {
+                if !s.in_flight.load(std::sync::atomic::Ordering::Acquire) {
+                    p.client.forget(&s.id);
+                    sessions.remove(agent);
+                }
+            }
+        }
+    }
+
+    /// Drop every process whose harness has exited (a zombie or gone): a forever agent in it is warmed again next pass.
+    pub async fn reap_dead(&self) {
+        let procs: Vec<(ProcKey, Arc<Proc>)> = self.procs.lock().await.iter().map(|(k, p)| (k.clone(), p.clone())).collect();
+        for (key, p) in procs {
+            let alive = p.client.pid().map_or(false, |pid| {
+                std::fs::read_to_string(format!("/proc/{pid}/stat")).ok().and_then(|s| s.rsplit(')').next().map(|t| t.trim_start().chars().next() != Some('Z'))).unwrap_or(false)
+            });
+            if !alive && !p.sessions.lock().await.values().any(|s| s.in_flight.load(std::sync::atomic::Ordering::Acquire)) {
+                eprintln!("lifecycle: {}/{} process exited; dropped", key.harness, key.model);
+                self.drop_proc(&key).await;
+            }
+        }
+    }
+
+    /// Kill every process that holds no session and was not handed out within `grace` (one being set up is kept).
+    pub async fn reap_empty(&self, grace: std::time::Duration) -> usize {
+        let procs: Vec<(ProcKey, Arc<Proc>)> = self.procs.lock().await.iter().map(|(k, p)| (k.clone(), p.clone())).collect();
+        let mut n = 0;
+        for (key, p) in procs {
+            if p.sessions.lock().await.is_empty() && p.touched.lock().unwrap().elapsed() >= grace {
+                self.drop_proc(&key).await;
+                n += 1;
+            }
+        }
+        n
     }
 
     /// Kill a process whose harness stopped answering; its sessions are rebuilt on demand.

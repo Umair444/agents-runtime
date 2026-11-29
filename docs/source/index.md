@@ -23,6 +23,7 @@ contract
 client-guide
 wire
 agents
+keep
 ```
 
 ```{toctree}

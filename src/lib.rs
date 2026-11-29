@@ -5,5 +5,6 @@ pub mod dispatch;
 pub mod gateway;
 pub mod hub;
 pub mod pg;
+pub mod lifecycle;
 pub mod pool;
 pub mod rebuild;

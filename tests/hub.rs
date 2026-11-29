@@ -121,6 +121,20 @@ async fn the_client_contract() {
     let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "charter": "You are bot.", "harness": "nowhere", "model": "m1"})).await;
     assert!(!err, "{r}");
     assert_eq!(r["created"], true);
+    // keep and stop (1.3): validated at the door, stored, reported on the resource; default clears
+    assert_eq!(r["keep"], "default");
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "keep": "1h"})).await;
+    assert!(err && r.as_str().unwrap_or("").contains("keep '1h'"), "{r}");
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "keep": "forever", "stop": true})).await;
+    assert!(!err && r["keep"] == "forever" && r["stopped"] == true, "{r}");
+    let (_, res) = m.rpc(Some(&tok_a), "resources/read", json!({"uri": "rt://agent/bot"})).await;
+    let v: Value = serde_json::from_str(res["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
+    assert!(v["keep"] == "forever" && v["stopped_at"].is_string(), "{v}");
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "keep": "default", "stop": false})).await;
+    assert!(!err && r["keep"] == "default" && r["stopped"] == false, "{r}");
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "keep": "120"})).await;
+    assert!(!err && r["keep"] == "120", "{r}");
+    m.tool(&tok_a, "agent", json!({"name": "bot", "keep": "default"})).await;
     let (err, r) = m.tool(&tok_a, "agent", json!({"name": "half", "charter": "x"})).await;
     assert!(err && r.as_str().unwrap().contains("needs charter, harness and model"));
     let bot = m.read(&tok_a, "rt://agent/bot").await.unwrap();
