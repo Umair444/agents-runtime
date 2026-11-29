@@ -414,6 +414,7 @@
 </section>
 <section id="stop-reasons">
 <h2>Stop reasons<a class="headerlink" href="#stop-reasons" title="Link to this heading">¶</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">held</span></code> also ends a turn whose harness failed for the account, not the mail: a usage or rate limit, an overloaded provider, a failed sign-in, billing (claude-agent-acp’s <code class="docutils literal notranslate"><span class="pre">errorKind</span></code>). It never counts as an attempt; the span is retried after the hold.</p>
 <p><code class="docutils literal notranslate"><span class="pre">stopped</span></code>: the agent was stopped (<code class="docutils literal notranslate"><span class="pre">agent(stop=true)</span></code>) while the turn ran. Its mail stays pending, it never counts as an attempt, and nothing is claimed for the agent until it is started again. See <a class="reference internal" href="keep.html"><span class="doc">Keeping agents alive</span></a>.</p>
 <p>The comment on <code class="docutils literal notranslate"><span class="pre">rt.turn.stop_reason</span></code> in <code class="docutils literal notranslate"><span class="pre">sql/rt.sql</span></code> lists ten values. The column has no check constraint.</p>
 <div class="table-wrapper colwidths-auto docutils container">

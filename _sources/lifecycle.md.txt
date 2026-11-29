@@ -140,6 +140,8 @@ A tool that calls `setsid` itself leaves the process group and survives the swee
 
 ## Stop reasons
 
+`held` also ends a turn whose harness failed for the account, not the mail: a usage or rate limit, an overloaded provider, a failed sign-in, billing (claude-agent-acp's `errorKind`). It never counts as an attempt; the span is retried after the hold.
+
 `stopped`: the agent was stopped (`agent(stop=true)`) while the turn ran. Its mail stays pending, it never counts as an attempt, and nothing is claimed for the agent until it is started again. See {doc}`keep`.
 
 
