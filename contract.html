@@ -594,7 +594,12 @@
 <td><p>no</p></td>
 <td><p>adopt a session the harness already stored: a harness spec with <code class="docutils literal notranslate"><span class="pre">resume</span></code> loads it on the next turn. <code class="docutils literal notranslate"><span class="pre">''</span></code> forgets it</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">max_turn_s</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">retain</span></code></p></td>
+<td><p>string</p></td>
+<td><p>no</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">all</span></code> (default) or <code class="docutils literal notranslate"><span class="pre">none</span></code>: once a turn is done with them, the runtime keeps only a hash and the length of the agent’s delivered mail and none of its step text (within a minute)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">max_turn_s</span></code></p></td>
 <td><p>integer</p></td>
 <td><p>no</p></td>
 <td><p>its own turn ceiling, 30 to 86400 seconds (default <code class="docutils literal notranslate"><span class="pre">ARUN_MAX_TURN_S</span></code>)</p></td>

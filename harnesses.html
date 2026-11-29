@@ -636,7 +636,11 @@
 <td><p><code class="docutils literal notranslate"><span class="pre">false</span></code></p></td>
 <td><p>When the process does not hold the agent’s session and <code class="docutils literal notranslate"><span class="pre">rt.agent.session_id</span></code> names one, reopen it with <code class="docutils literal notranslate"><span class="pre">session/load</span></code> (the harness must advertise <code class="docutils literal notranslate"><span class="pre">loadSession</span></code>). The conversation survives a restart or a reap. A load that fails never opens a new session in its place: the turn ends <code class="docutils literal notranslate"><span class="pre">held</span></code> (never an attempt) and its mail waits until the session is restored or <code class="docutils literal notranslate"><span class="pre">agent(session='')</span></code> clears it.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">hub</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">framing</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">wire</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">raw</span></code> puts a turn’s mail to the session as the bodies alone, with no runtime header: for a client whose messages carry their own envelope and whose harness reads its charter from its own files.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">hub</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">true</span></code></p></td>
 <td><p>Give sessions the hub’s <code class="docutils literal notranslate"><span class="pre">send</span></code>. <code class="docutils literal notranslate"><span class="pre">false</span></code> for an agent whose own world already has a send path, so it has one, not two.</p></td>
 </tr>
