@@ -111,6 +111,15 @@ async fn the_client_contract() {
     assert_eq!((creds[0]["name"].as_str(), creds[0]["kind"].as_str(), creds[0]["host"].as_str()), (Some("openai"), Some("openai"), Some("api.openai.com")));
     assert!(!creds.to_string().contains("sk-test"), "the credentials listing carries no secret");
     assert_eq!(m.read(&tok_b, "rt://credentials").await.unwrap().as_array().unwrap().len(), 0, "another client's key is not listed");
+    assert_eq!(creds[0]["mine"], true);
+    // retire (1.5.1): only your own; then it is gone from the listing and the table
+    let (err, r) = m.tool(&tok_b, "credential", json!({"name": "openai", "retire": true})).await;
+    assert!(err && r.as_str().unwrap_or("").contains("not yours"), "{r}");
+    m.tool(&tok_a, "credential", json!({"name": "spare", "base_url": "https://api.openai.com", "secret": "sk-spare"})).await;
+    let (err, r) = m.tool(&tok_a, "credential", json!({"name": "spare", "retire": true})).await;
+    assert!(!err && r["retired"] == true, "{r}");
+    let left: i64 = db.query_one("SELECT count(*) FROM rt.credential WHERE tenant = $1 AND name = 'spare'", &[&tenant]).await.unwrap().get(0);
+    assert_eq!(left, 0);
     let (err, _) = m.tool(&tok_a, "credential", json!({"name": "bad", "base_url": "ftp://x", "secret": "s"})).await;
     assert!(err);
     let (err, r) = m.tool(&tok_a, "credential", json!({"name": "loop", "base_url": "http://127.0.0.1:9/", "secret": "s"})).await;
