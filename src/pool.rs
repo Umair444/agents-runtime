@@ -28,6 +28,13 @@ pub struct HarnessSpec {
     /// Used only for an agent with a credential; such a process gets NO `pass` keys. Absent = the harness cannot be gated.
     #[serde(default)]
     pub gateway: HashMap<String, String>,
+    /// the credential kind its gateway env speaks ('openai' or 'anthropic'; rt.credential.kind). Default 'openai'.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// the vendor whose own login the harness uses when the agent has no credential (claude: 'anthropic'), so a client
+    /// can tell which account a credential-less agent bills. Absent = it needs a credential (or the operator's `pass`).
+    #[serde(default)]
+    pub login: Option<String>,
     /// files written into the process's EPHEMERAL home before spawn, path → content, both templated with `{home}`
     /// (the fresh per-process directory), `{token}`, `{url}` and `{model}`; mode 0600. For harnesses that read their
     /// key from a file rather than the environment (Codex: `{home}/.codex/auth.json`), and for configs that must

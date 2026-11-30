@@ -15,6 +15,7 @@ use tokio::net::{TcpListener, TcpStream};
 pub const MCP_VERSION: &str = "2025-06-18";
 /// A client token starts with this; a session token is bare hex. One prefix test picks the lookup.
 pub const CLIENT_PREFIX: &str = "c_";
+const LAGGED: &str = "lagged";
 
 pub struct Hub {
     pub dsn: String,
@@ -27,12 +28,14 @@ pub struct Hub {
     pub allow_private_servers: bool,
     /// sends one turn attempt may make before the hub refuses the next (ARUN_TURN_SEND_CAP, default 32)
     pub send_cap: i64,
+    /// the live view's fan-out: one LISTEN on rt_agui per hub, started by the first GET /agui
+    live: tokio::sync::OnceCell<tokio::sync::broadcast::Sender<String>>,
 }
 
 impl Hub {
     pub fn new(dsn: String, lease_s: f64, ceiling_s: f64, allow_private_servers: bool) -> Hub {
         let send_cap = std::env::var("ARUN_TURN_SEND_CAP").ok().and_then(|v| v.parse().ok()).unwrap_or(32);
-        Hub { dsn, idle: tokio::sync::Mutex::new(Vec::new()), lease_s, ceiling_s, allow_private_servers, send_cap }
+        Hub { dsn, idle: tokio::sync::Mutex::new(Vec::new()), lease_s, ceiling_s, allow_private_servers, send_cap, live: tokio::sync::OnceCell::new() }
     }
 
     async fn db(&self) -> Result<pg::Client, String> {
@@ -42,6 +45,30 @@ impl Hub {
             }
         }
         pg::connect(&self.dsn).await.map_err(|e| e.to_string())
+    }
+
+    /// Every NOTIFY on rt_agui, to every subscriber. The LISTEN reconnects forever; a gap (or a subscriber that falls
+    /// behind) is reported as `lagged`, never papered over: the reader then reads the record.
+    async fn live(&self) -> tokio::sync::broadcast::Receiver<String> {
+        self.live
+            .get_or_init(|| async {
+                let (tx, _) = tokio::sync::broadcast::channel::<String>(1024);
+                let (out, dsn) = (tx.clone(), self.dsn.clone());
+                tokio::spawn(async move {
+                    loop {
+                        if let Ok(mut rx) = pg::listen(&dsn, crate::agui::CHANNEL).await {
+                            while let Some(p) = rx.recv().await {
+                                let _ = out.send(p);
+                            }
+                        }
+                        let _ = out.send(LAGGED.to_string());
+                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    }
+                });
+                tx
+            })
+            .await
+            .subscribe()
     }
 
     async fn release(&self, c: pg::Client) {
@@ -102,6 +129,9 @@ async fn conn(s: TcpStream, hub: Arc<Hub>) -> std::io::Result<()> {
         }
         let mut body = vec![0u8; len];
         r.read_exact(&mut body).await?;
+        if method == "GET" && (path == "/agui" || path.starts_with("/agui?")) {
+            return agui(w, auth, &path, &hub).await;
+        }
         let (status, reply) = match (method.as_str(), path.as_str()) {
             ("POST", "/mcp") => match serde_json::from_slice::<Value>(&body) {
                 Ok(req) => handle(req, auth.as_deref(), &hub).await,
@@ -121,6 +151,54 @@ async fn conn(s: TcpStream, hub: Arc<Hub>) -> std::io::Result<()> {
         if close {
             return Ok(());
         }
+    }
+}
+
+/// GET /agui[?agent=a,b]: the live view of the caller's agents as AG-UI events over SSE, for as long as the caller
+/// stays. Client tokens only, and only the agents that client owns (an event's scope is its agent's rt.agent.client).
+async fn agui(mut w: tokio::net::tcp::OwnedWriteHalf, auth: Option<String>, path: &str, hub: &Hub) -> std::io::Result<()> {
+    let who = match hub.db().await {
+        Ok(db) => {
+            let p = match auth.as_deref() {
+                Some(t) if t.starts_with(CLIENT_PREFIX) => principal(&db, t).await.ok().flatten(),
+                _ => None,
+            };
+            hub.release(db).await;
+            p
+        }
+        Err(_) => None,
+    };
+    let Some(Principal::Client { tenant, name }) = who else {
+        w.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n").await?;
+        return Ok(());
+    };
+    let only: Vec<String> = path
+        .split_once('?')
+        .map(|(_, q)| q.split('&').filter_map(|kv| kv.strip_prefix("agent=")).flat_map(|v| v.split(',')).map(str::to_string).collect())
+        .unwrap_or_default();
+    let mut rx = hub.live().await;
+    w.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n: arun live\n\n").await?;
+    let lagged = json!({"type": "CUSTOM", "name": "lagged", "value": "events were missed: read the record"});
+    loop {
+        let ev = match tokio::time::timeout(std::time::Duration::from_secs(15), rx.recv()).await {
+            Err(_) => {
+                w.write_all(b": ping\n\n").await?;
+                continue;
+            }
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => lagged.clone(),
+            Ok(Err(_)) => return Ok(()),
+            Ok(Ok(p)) if p == LAGGED => lagged.clone(),
+            Ok(Ok(p)) => {
+                let Ok(v) = serde_json::from_str::<Value>(&p) else { continue };
+                let mine = v["tenant"] == tenant.as_str() && v["client"] == name.as_str();
+                let wanted = only.is_empty() || v["event"]["agent"].as_str().map_or(false, |a| only.iter().any(|o| o == a));
+                if !(mine && wanted) {
+                    continue;
+                }
+                v["event"].clone()
+            }
+        };
+        w.write_all(format!("data: {ev}\n\n").as_bytes()).await?;
     }
 }
 
@@ -175,9 +253,11 @@ pub fn tools_for(p: &Principal) -> Vec<Value> {
                     "limit": {"type": "integer", "description": "default 50, max 500"}}}}),
             json!({
                 "name": "credential",
-                "description": "Store a model provider key for your tenant, write-only: it is never readable again, through any tool or resource. Agents whose `credential` names it call the model through the runtime's gateway; the key never enters a harness process. base_url = the provider's OpenAI-compatible root (e.g. https://api.openai.com). daily_token_cap = input+output tokens per UTC day. A repeat replaces the key.",
+                "description": "Store a model provider key for your tenant, write-only: it is never readable again, through any tool or resource. Agents whose `credential` names it call the model through the runtime's gateway; the key never enters a harness process. base_url = the provider's root (https://api.openai.com, https://openrouter.ai/api, https://api.anthropic.com). kind = its wire: 'openai' (OpenAI-compatible, the default) or 'anthropic' (the Messages API). daily_token_cap = input+output tokens per UTC day. fallback = your other credentials of the same kind, tried in order when this provider refuses before answering (401/402/403/429/5xx). model_map = this provider's id for a model where it differs ({\"gpt-5.4-mini\": \"openai/gpt-5.4-mini\"}). A repeat replaces the key.",
                 "inputSchema": {"type": "object", "required": ["name", "base_url", "secret"], "properties": {
-                    "name": {"type": "string"}, "base_url": {"type": "string"}, "secret": {"type": "string"}, "daily_token_cap": {"type": "integer"}}}}),
+                    "name": {"type": "string"}, "base_url": {"type": "string"}, "secret": {"type": "string"}, "daily_token_cap": {"type": "integer"},
+                    "kind": {"type": "string", "enum": ["openai", "anthropic"]}, "fallback": {"type": "array", "items": {"type": "string"}},
+                    "model_map": {"type": "object", "additionalProperties": {"type": "string"}}}}}),
             json!({
                 "name": "agent",
                 "description": "Create or update an agent in your tenant (the charter is who it is; harness and model are its body). servers = your own MCP servers for it: [{name, url, headers}]. retire = true removes it; its pending mail becomes yours to receive. keep = how long its harness session stays alive: 'turn' (torn down after every turn), '<seconds>' (warm that long after its last turn), 'forever' (started now, never reaped, restarted if it dies), 'auto' (the runtime decides from host load), 'default' (the runtime's window). stop = true kills it now and keeps it down (its live turn ends 'stopped', its mail waits, nothing is lost); stop = false brings it back.",
@@ -260,7 +340,7 @@ async fn handle_with(req: &Value, id: &Value, method: &str, token: &str, db: &mu
             Ok(rows) => ok(&id, json!({"resources": rows.iter().map(|r| {
                 let n: String = r.get(0);
                 json!({"uri": format!("rt://agent/{n}"), "name": n, "mimeType": "application/json"})
-            }).collect::<Vec<_>>()})),
+            }).chain(std::iter::once(json!({"uri": "rt://harnesses", "name": "harnesses", "mimeType": "application/json"}))).collect::<Vec<_>>()})),
             Err(e) => rpc_err(&id, -32000, &e.to_string()),
         },
         ("resources/templates/list", Principal::Client { .. }) => ok(&id, json!({"resourceTemplates": [
@@ -667,10 +747,36 @@ async fn credential_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Val
         Some(None) => return Err(format!("credential {name} was stored by the operator")),
         _ => {}
     }
+    let kind = arg_str(a, "kind").unwrap_or_else(|| "openai".into());
+    if kind != "openai" && kind != "anthropic" {
+        return Err("kind is 'openai' or 'anthropic'".into());
+    }
+    let fallback: Vec<String> = match a.get("fallback") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(v)) => v.iter().map(|x| x.as_str().map(str::to_string).ok_or("fallback is a list of credential names")).collect::<Result<_, _>>()?,
+        _ => return Err("fallback is a list of credential names".into()),
+    };
+    // a chain is this client's own credentials of the same kind (another wire is another request format), never itself
+    for f in &fallback {
+        let r = db.query_opt("SELECT kind, client FROM rt.credential WHERE tenant = $1 AND name = $2", &[&tenant, f]).await.map_err(|e| e.to_string())?;
+        match r {
+            _ if f == &name => return Err("a credential cannot fall back to itself".into()),
+            None => return Err(format!("fallback {f}: no such credential")),
+            Some(r) if r.get::<_, Option<String>>(1).as_deref() != Some(client) && !r.get::<_, Option<String>>(1).is_none() => return Err(format!("fallback {f} belongs to another client")),
+            Some(r) if r.get::<_, String>(0) != kind => return Err(format!("fallback {f} is kind {}, not {kind}", r.get::<_, String>(0))),
+            _ => {}
+        }
+    }
+    let model_map = match a.get("model_map") {
+        None | Some(Value::Null) => json!({}),
+        Some(m) if m.as_object().map_or(false, |o| o.values().all(Value::is_string)) => m.clone(),
+        _ => return Err("model_map is an object of strings".into()),
+    };
     db.execute(
-        "INSERT INTO rt.credential (tenant, name, base_url, secret, daily_token_cap, client) VALUES ($1, $2, $3, $4, $5, $6) \
-         ON CONFLICT (tenant, name) DO UPDATE SET base_url = EXCLUDED.base_url, secret = EXCLUDED.secret, daily_token_cap = EXCLUDED.daily_token_cap",
-        &[&tenant, &name, &base, &secret, &cap, &client],
+        "INSERT INTO rt.credential (tenant, name, base_url, secret, daily_token_cap, client, kind, fallback, model_map) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+         ON CONFLICT (tenant, name) DO UPDATE SET base_url = EXCLUDED.base_url, secret = EXCLUDED.secret, daily_token_cap = EXCLUDED.daily_token_cap, \
+         kind = EXCLUDED.kind, fallback = EXCLUDED.fallback, model_map = EXCLUDED.model_map",
+        &[&tenant, &name, &base, &secret, &cap, &client, &kind, &fallback, &model_map],
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -721,10 +827,30 @@ fn is_private(ip: &IpAddr) -> bool {
     }
 }
 
-/// `rt://agent/{name}` · `rt://agent/{name}/turns?before=<id>&limit=<n>` · `rt://turn/{id}`; always inside the tenant.
+/// The bodies this runtime offers, so a client can offer only pairs that run: each harness, the credential kind its
+/// gateway speaks (absent = it cannot use a credential) and the vendor login it runs on without one.
+fn harnesses() -> Value {
+    let path = std::env::var("ARUN_HARNESSES").unwrap_or_else(|_| "harnesses.json".into());
+    let specs: std::collections::BTreeMap<String, crate::pool::HarnessSpec> =
+        std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    Value::Array(
+        specs
+            .into_iter()
+            .map(|(name, h)| {
+                let kind = (!h.gateway.is_empty()).then(|| h.kind.clone().unwrap_or_else(|| "openai".into()));
+                json!({"name": name, "credential_kind": kind, "login": h.login})
+            })
+            .collect(),
+    )
+}
+
+/// `rt://harnesses` · `rt://agent/{name}` · `rt://agent/{name}/turns?before=<id>&limit=<n>` · `rt://turn/{id}`; always inside the tenant.
 async fn read_resource(db: &pg::Client, tenant: &str, uri: &str) -> Result<Option<Value>, String> {
     let e = |e: tokio_postgres::Error| e.to_string();
     let Some(path) = uri.strip_prefix("rt://") else { return Ok(None) };
+    if path == "harnesses" {
+        return Ok(Some(harnesses()));
+    }
     let (path, query) = path.split_once('?').map(|(p, q)| (p, Some(q))).unwrap_or((path, None));
     let q = |k: &str| query.and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix(&format!("{k}=")))).and_then(|v| v.parse::<i64>().ok());
     let parts: Vec<&str> = path.split('/').collect();

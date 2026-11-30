@@ -176,6 +176,7 @@ async fn the_client_contract() {
     // resources list the tenant's agents; templates exist; the other tenant's agent is invisible
     let (_, v) = m.rpc(Some(&tok_a), "resources/list", json!({})).await;
     assert_eq!(v["result"]["resources"][0]["uri"], "rt://agent/bot");
+    assert_eq!(v["result"]["resources"].as_array().unwrap().last().unwrap()["uri"], "rt://harnesses", "the runtime's bodies, listed after the agents");
     let (_, v) = m.rpc(Some(&tok_a), "resources/templates/list", json!({})).await;
     assert_eq!(v["result"]["resourceTemplates"].as_array().unwrap().len(), 3);
     assert!(m.read(&tok_a, "rt://agent/nobody").await.is_err());
