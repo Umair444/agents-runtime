@@ -36,6 +36,10 @@ runtime on the same database does not warm it again while that one is alive.
 `agent(name, stop=false)` brings it back: the waiting mail is answered, and a `forever` agent is warmed again. The
 resource `rt://agent/{name}` shows `keep` and `stopped_at`.
 
+`agent(name, withdraw=true)` (1.5) takes a stopped agent's pending mail back unread: each row ends `withdrawn`, and the
+answer says how many. It is for a client that hands the same work on another way (to another body, under its own new
+send), so nothing is answered twice. It is refused unless the agent is stopped and its last turn has ended.
+
 ## The decision
 
 Once a second the runtime reads every session it holds and asks `decide(keep, session, host)`:

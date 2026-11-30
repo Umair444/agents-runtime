@@ -99,6 +99,18 @@ async fn the_client_contract() {
     assert_eq!(stored, "sk-test-rotated");
     let (_, v) = m.rpc(Some(&tok_a), "resources/list", json!({})).await;
     assert!(!v.to_string().contains("sk-test"), "no resource carries a secret");
+    // a chain reaches only your own keys or the operator's shared ones (review pass 21)
+    db.execute("INSERT INTO rt.credential (tenant, name, base_url, secret) VALUES ($1, 'op-private', 'https://api.openai.com', 'sk-op') ON CONFLICT DO NOTHING", &[&tenant]).await.unwrap();
+    let (err, r) = m.tool(&tok_a, "credential", json!({"name": "chained", "base_url": "https://api.openai.com", "secret": "s", "fallback": ["op-private"]})).await;
+    assert!(err && r.as_str().unwrap_or("").contains("not yours and not shared"), "{r}");
+    db.execute("UPDATE rt.credential SET shared = true WHERE tenant = $1 AND name = 'op-private'", &[&tenant]).await.unwrap();
+    let (err, r) = m.tool(&tok_a, "credential", json!({"name": "chained", "base_url": "https://api.openai.com", "secret": "s", "fallback": ["op-private"]})).await;
+    assert!(!err, "a shared key may be chained: {r}");
+    db.execute("DELETE FROM rt.credential WHERE tenant = $1 AND name IN ('op-private', 'chained')", &[&tenant]).await.unwrap();
+    let creds = m.read(&tok_a, "rt://credentials").await.unwrap();
+    assert_eq!((creds[0]["name"].as_str(), creds[0]["kind"].as_str(), creds[0]["host"].as_str()), (Some("openai"), Some("openai"), Some("api.openai.com")));
+    assert!(!creds.to_string().contains("sk-test"), "the credentials listing carries no secret");
+    assert_eq!(m.read(&tok_b, "rt://credentials").await.unwrap().as_array().unwrap().len(), 0, "another client's key is not listed");
     let (err, _) = m.tool(&tok_a, "credential", json!({"name": "bad", "base_url": "ftp://x", "secret": "s"})).await;
     assert!(err);
     let (err, r) = m.tool(&tok_a, "credential", json!({"name": "loop", "base_url": "http://127.0.0.1:9/", "secret": "s"})).await;
@@ -130,8 +142,16 @@ async fn the_client_contract() {
     let (_, res) = m.rpc(Some(&tok_a), "resources/read", json!({"uri": "rt://agent/bot"})).await;
     let v: Value = serde_json::from_str(res["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
     assert!(v["keep"] == "forever" && v["stopped_at"].is_string(), "{v}");
+    // withdraw (1.5): a stopped agent's pending mail is taken back unread; a running agent's never is
+    let held: i64 = db.query_one("INSERT INTO rt.message (tenant, from_agent, to_agent, body) VALUES ($1, 'x', 'bot', 'waiting') RETURNING id", &[&tenant]).await.unwrap().get(0);
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "withdraw": true})).await;
+    assert!(!err && r["withdrawn"] == 1, "{r}");
+    let st: String = db.query_one("SELECT status FROM rt.message WHERE id = $1", &[&held]).await.unwrap().get(0);
+    assert_eq!(st, "withdrawn");
     let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "keep": "default", "stop": false})).await;
     assert!(!err && r["keep"] == "default" && r["stopped"] == false, "{r}");
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "withdraw": true})).await;
+    assert!(err && r.as_str().unwrap_or("").contains("STOPPED"), "a running agent's mail is never withdrawn: {r}");
     let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "keep": "120"})).await;
     assert!(!err && r["keep"] == "120", "{r}");
     m.tool(&tok_a, "agent", json!({"name": "bot", "keep": "default"})).await;
@@ -176,6 +196,8 @@ async fn the_client_contract() {
     // resources list the tenant's agents; templates exist; the other tenant's agent is invisible
     let (_, v) = m.rpc(Some(&tok_a), "resources/list", json!({})).await;
     assert_eq!(v["result"]["resources"][0]["uri"], "rt://agent/bot");
+    let uris: Vec<&str> = v["result"]["resources"].as_array().unwrap().iter().map(|r| r["uri"].as_str().unwrap()).collect();
+    assert!(uris.ends_with(&["rt://harnesses", "rt://credentials"]), "the runtime's bodies and keys, listed after the agents: {uris:?}");
     let (_, v) = m.rpc(Some(&tok_a), "resources/templates/list", json!({})).await;
     assert_eq!(v["result"]["resourceTemplates"].as_array().unwrap().len(), 3);
     assert!(m.read(&tok_a, "rt://agent/nobody").await.is_err());

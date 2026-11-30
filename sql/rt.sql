@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS rt.message (
   reply_to     bigint REFERENCES rt.message (id),
   body         text NOT NULL,
   key          text,
-  status       text NOT NULL DEFAULT 'pending',   -- pending | delivered
+  status       text NOT NULL DEFAULT 'pending',   -- pending | delivered | withdrawn (taken back unread by its client, 1.5)
   created_at   timestamptz NOT NULL DEFAULT now(),
   delivered_at timestamptz,
   delivery     jsonb
@@ -242,3 +242,15 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 ALTER TABLE rt.message ADD COLUMN IF NOT EXISTS body_sha text;
 ALTER TABLE rt.message ADD COLUMN IF NOT EXISTS body_len integer;
+
+-- ── 1.5: key chains (additive) ───────────────────────────────────────────────────────────────────────────────────────
+-- kind: the provider's wire. 'openai' = OpenAI-compatible (Bearer; OpenAI, OpenRouter, any compatible host);
+-- 'anthropic' = the Messages API (x-api-key). fallback: credentials of the SAME kind tried in order when this one's
+-- provider refuses before answering (401/402/403/429/5xx); each attempt is its own rt.call row. model_map: the
+-- provider's id for an agent's model where it differs ({"gpt-5.4-mini": "openai/gpt-5.4-mini"} on OpenRouter).
+ALTER TABLE rt.credential ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'openai';
+ALTER TABLE rt.credential ADD COLUMN IF NOT EXISTS fallback text[] NOT NULL DEFAULT '{}';
+ALTER TABLE rt.credential ADD COLUMN IF NOT EXISTS model_map jsonb NOT NULL DEFAULT '{}';
+DO $$ BEGIN
+  ALTER TABLE rt.credential ADD CONSTRAINT credential_kind CHECK (kind IN ('openai', 'anthropic'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;

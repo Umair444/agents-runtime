@@ -18,6 +18,38 @@ pub async fn connect(dsn: &str) -> Result<Client, Error> {
     Ok(client)
 }
 
+/// A LISTEN connection: every NOTIFY payload on `channel`, in order, until the connection ends (the receiver then
+/// yields None and the caller reconnects; a NOTIFY sent while no LISTEN is open is gone, by Postgres' design).
+pub async fn listen(dsn: &str, channel: &str) -> Result<tokio::sync::mpsc::UnboundedReceiver<String>, Error> {
+    use futures_util::StreamExt;
+    let mut cfg: tokio_postgres::Config = dsn.parse()?;
+    if cfg.get_password().is_none() {
+        if let Some(pw) = pgpass(&cfg) {
+            cfg.password(pw);
+        }
+    }
+    let (client, mut conn) = cfg.connect(tokio_postgres::NoTls).await?;
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let mut stream = futures_util::stream::poll_fn(move |cx| conn.poll_message(cx));
+    let fwd = tx.clone();
+    tokio::spawn(async move {
+        while let Some(Ok(m)) = stream.next().await {
+            if let tokio_postgres::AsyncMessage::Notification(n) = m {
+                if fwd.send(n.payload().to_string()).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    client.batch_execute(&format!("LISTEN {channel}")).await?;
+    // the client handle keeps the connection open; it is dropped when the receiver is
+    tokio::spawn(async move {
+        tx.closed().await;
+        drop(client);
+    });
+    Ok(rx)
+}
+
 /// libpq's ~/.pgpass: `host:port:db:user:password`, `*` matches anything, first match wins. The DSNs here carry no
 /// password by design, so this is where it comes from.
 fn pgpass(cfg: &tokio_postgres::Config) -> Option<String> {

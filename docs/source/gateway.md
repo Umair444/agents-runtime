@@ -278,3 +278,29 @@ The `rt.call` insert is retried once on a fresh connection. If that also fails, 
 :::{note}
 If the bypass check itself cannot read `rt.call`, it fails closed: the turn is marked `BYPASS: the bypass check itself could not read rt.call…` and the sender gets the same alert. A check that cannot run is not a clean turn.
 :::
+
+
+## Key chains and other providers (1.5)
+
+A credential has a **kind**, the wire its provider speaks: `openai` (OpenAI-compatible: OpenAI, OpenRouter at
+`https://openrouter.ai/api`, any compatible host; the default) or `anthropic` (the Messages API, `x-api-key`). A
+harness whose gateway env speaks the Messages API (Claude Code: `ANTHROPIC_BASE_URL={url}`, `ANTHROPIC_API_KEY={token}`)
+sets `"kind": "anthropic"` in its spec.
+
+```json
+{"name": "work", "base_url": "https://api.openai.com", "secret": "…", "fallback": ["router"]}
+{"name": "router", "base_url": "https://openrouter.ai/api", "secret": "…", "model_map": {"gpt-5.4-mini": "openai/gpt-5.4-mini"}}
+```
+
+**fallback** names your other credentials of the same kind (yours, or ones the operator shared), tried in order when
+a provider refuses before answering: 401, 402, 403, 429 or 5xx. Each attempt is its own `rt.call` row on the credential
+that made it, the refused one noted `fallback`. The gateway's own refusals (a turn or daily cap, 402) never fall back,
+and a credential over its daily cap is skipped. **model_map** gives a provider's own id for a model where it differs.
+
+A provider that breaks a stream after answering began cannot be fallen back from (the harness has the first bytes):
+the call is noted `midstream`, the turn ends `infra` (never an attempt), and after three broken streams on one turn
+the gateway forwards none of its calls.
+
+`rt://credentials` lists your credentials and the shared ones: name, kind, host, chain, daily cap. Never a secret.
+`rt://harnesses` lists the runtime's harnesses with the credential kind each speaks and the vendor login it can run
+on without one, so a client offers only pairs that run.

@@ -349,19 +349,25 @@ async fn turn_outcome(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, t0: std::time::Ins
                 // what the GATEWAY refused on this turn decides the stop (review K1): a TURN cap is the span's own doing
                 // and ends `budget`, which counts; a DAILY cap is state outside the span and ends `held`, which never
                 // counts and is retried after a pause, so healthy mail is not quarantined for a credential's bad day
-                let (turn_cap, daily_cap): (i64, i64) = db
-                    .query_one("SELECT count(*) FILTER (WHERE note = 'turn_cap'), count(*) FILTER (WHERE note = 'daily_cap') FROM rt.call WHERE turn_id = $1 AND status = 402", &[&c.turn_id])
+                let (turn_cap, daily_cap, midstream): (i64, i64, i64) = db
+                    .query_one(
+                        "SELECT count(*) FILTER (WHERE note = 'turn_cap' AND status = 402), count(*) FILTER (WHERE note = 'daily_cap' AND status = 402), \
+                                count(*) FILTER (WHERE note = 'midstream') FROM rt.call WHERE turn_id = $1",
+                        &[&c.turn_id],
+                    )
                     .await
-                    .map(|r| (r.get(0), r.get(1)))
-                    .unwrap_or((0, 0));
+                    .map(|r| (r.get(0), r.get(1), r.get(2)))
+                    .unwrap_or((0, 0, 0));
                 // a stored session that could not be resumed is state outside the span (a transcript, HOME), like the daily
                 // cap: `held`, never an attempt; the mail waits for the operator's fix (review pass 17, R7)
-                let reason = if reason == "stopped" { reason } else if detail.starts_with(crate::pool::RESUME_FAILED) || outside_span(&detail) { "held" } else if turn_cap > 0 { "budget" } else if daily_cap > 0 { "held" } else { reason };
+                // a provider that broke its stream mid-answer failed the infrastructure, not the span: infra (review V4)
+                let reason = if reason == "stopped" { reason } else if detail.starts_with(crate::pool::RESUME_FAILED) || outside_span(&detail) { "held" } else if turn_cap > 0 { "budget" } else if daily_cap > 0 { "held" } else if midstream > 0 { "infra" } else { reason };
                 let detail = match (turn_cap, daily_cap) {
                     (0, 0) => detail.clone(),
                     (t, 0) => format!("{detail}; the gateway refused {t} call(s): turn token cap"),
                     (_, d) => format!("{detail}; the gateway refused {d} call(s): the credential's daily cap; the mail waits"),
                 };
+                let detail = if midstream > 0 && reason == "infra" { format!("{detail}; the provider broke {midstream} stream(s) mid-answer") } else { detail };
                 let _ = db
                     .execute("UPDATE rt.turn SET ended_at = now(), stop_reason = $2, error = $3 WHERE id = $1 AND ended_at IS NULL", &[&c.turn_id, &reason, &detail])
                     .await;
@@ -513,7 +519,21 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync:
     // the collector: every ACP update, as it arrives, becomes a beat, a step row (written through, guarded by the
     // live lease) and, for usage, the spent counter. It ends when the prompt's sink is dropped.
     let (sink, rx) = mpsc::unbounded_channel::<Value>();
-    let collector = tokio::spawn(collect(rx, cfg.dsn.clone(), c.turn_id, beats, spent));
+    // the live view (AG-UI over NOTIFY) is scoped to the agent's client; an operator-made agent (no client) has none
+    let client: Option<String> = db
+        .query_opt("SELECT client FROM rt.agent WHERE tenant = $1 AND name = $2", &[&c.key.tenant, &c.agent])
+        .await
+        .ok()
+        .flatten()
+        .and_then(|r| r.get(0));
+    let run = client.map(|client| crate::agui::Run {
+        tenant: c.key.tenant.clone(),
+        client,
+        agent: c.agent.clone(),
+        thread: msgs.last().map(|m| m.thread.clone()).unwrap_or_default(),
+        turn: c.turn_id,
+    });
+    let collector = tokio::spawn(collect(rx, cfg.dsn.clone(), c.turn_id, beats, spent, run));
     let sid_p = sid.clone();
     let prompt = proc_.client.prompt(&sid_p, &text, sink);
     tokio::pin!(prompt);
@@ -572,7 +592,7 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync:
 /// live lease, so a fenced turn writes nothing after its fence. Returns (streamed usage, steps written).
 const FLUSH: Duration = Duration::from_millis(250);
 
-async fn collect(mut rx: mpsc::UnboundedReceiver<Value>, dsn: String, turn_id: i64, beats: Arc<AtomicU64>, spent: Arc<AtomicU64>) -> (Option<Usage>, i32) {
+async fn collect(mut rx: mpsc::UnboundedReceiver<Value>, dsn: String, turn_id: i64, beats: Arc<AtomicU64>, spent: Arc<AtomicU64>, run: Option<crate::agui::Run>) -> (Option<Usage>, i32) {
     let Ok(db) = pg::connect(&dsn).await else {
         // without a record the turn still runs: beats and spent are kept so the lease and the cap work
         while let Some(u) = rx.recv().await {
@@ -584,6 +604,11 @@ async fn collect(mut rx: mpsc::UnboundedReceiver<Value>, dsn: String, turn_id: i
         return (None, 0);
     };
     let guard_insert = "INSERT INTO rt.step (turn_id, seq, kind, content, update) SELECT $1, $2, $3, $4, $5 WHERE EXISTS (SELECT 1 FROM rt.turn WHERE id = $1 AND ended_at IS NULL)";
+    let mut live = crate::agui::Translator::default();
+    let mut batch = crate::agui::Coalesce::default();
+    if let Some(r) = &run {
+        notify(&db, r, vec![r.event("RUN_STARTED", json!({}))]).await;
+    }
     let mut seq = 0i32;
     let mut text = String::new();
     let mut text_seq: Option<i32> = None;
@@ -598,6 +623,9 @@ async fn collect(mut rx: mpsc::UnboundedReceiver<Value>, dsn: String, turn_id: i
                     if let Some(s) = text_seq {
                         let _ = db.execute("UPDATE rt.step SET content = $3 WHERE turn_id = $1 AND seq = $2 AND EXISTS (SELECT 1 FROM rt.turn WHERE id = $1 AND ended_at IS NULL)", &[&turn_id, &s, &text]).await;
                     }
+                    if let Some(r) = &run {
+                        notify(&db, r, batch.flush()).await;   // a pause in the stream sends what is held
+                    }
                     dirty_since = None;
                     continue;
                 }
@@ -606,6 +634,10 @@ async fn collect(mut rx: mpsc::UnboundedReceiver<Value>, dsn: String, turn_id: i
         };
         let Some(u) = next else { break };
         beats.fetch_add(1, Ordering::Relaxed);
+        if let Some(r) = &run {
+            let evs: Vec<Value> = live.update(r, &u).into_iter().flat_map(|e| batch.push(e)).collect();
+            notify(&db, r, evs).await;
+        }
         match u.get("sessionUpdate").and_then(Value::as_str) {
             Some("agent_message_chunk") => {
                 if let Some(t) = u.pointer("/content/text").and_then(Value::as_str) {
@@ -654,7 +686,26 @@ async fn collect(mut rx: mpsc::UnboundedReceiver<Value>, dsn: String, turn_id: i
     if let Some(s) = text_seq {
         let _ = db.execute("UPDATE rt.step SET content = $3 WHERE turn_id = $1 AND seq = $2 AND EXISTS (SELECT 1 FROM rt.turn WHERE id = $1 AND ended_at IS NULL)", &[&turn_id, &s, &text]).await;
     }
+    if let Some(r) = &run {
+        let mut end = batch.flush();
+        end.extend(live.close(r).into_iter().flat_map(|e| batch.push(e)));
+        end.extend(batch.flush());
+        end.push(r.event("RUN_FINISHED", json!({})));
+        notify(&db, r, end).await;
+    }
     (usage, seq)
+}
+
+async fn notify(db: &pg::Client, run: &crate::agui::Run, evs: Vec<Value>) {
+    for e in evs {
+        // NOTIFY refuses a payload past 8000 bytes: such an event (fields are cut to fit; this is the backstop) becomes
+        // `lagged`, and the reader takes it from the record. Its own statement, never inside a record write's transaction.
+        let mut p = run.wire(&e);
+        if p.len() > 7900 {
+            p = run.wire(&run.event("CUSTOM", json!({"name": "lagged", "value": "an event too large for the live view: read the record"})));
+        }
+        let _ = db.execute("SELECT pg_notify($1, $2)", &[&crate::agui::CHANNEL, &p]).await;
+    }
 }
 
 fn usage_of(u: &Value) -> Option<Usage> {
