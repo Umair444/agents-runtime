@@ -33,6 +33,35 @@ impl Mcp {
         (status, String::from_utf8_lossy(&body).into_owned())
     }
 
+    /// initialize → the Mcp-Session-Id it issued
+    async fn session(&self) -> String {
+        let mut s = tokio::net::TcpStream::connect(&self.addr).await.unwrap();
+        let body = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}}).to_string();
+        s.write_all(format!("POST /mcp HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+        let mut all = String::new();
+        s.read_to_string(&mut all).await.unwrap();
+        all.lines().find_map(|l| l.strip_prefix("Mcp-Session-Id: ")).expect("initialize issues a session").trim().to_string()
+    }
+
+    async fn rpc_in(&self, token: &str, sid: &str, method: &str, params: Value) -> Value {
+        let mut s = tokio::net::TcpStream::connect(&self.addr).await.unwrap();
+        let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).to_string();
+        s.write_all(format!("POST /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {token}\r\nMcp-Session-Id: {sid}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+        let mut all = String::new();
+        s.read_to_string(&mut all).await.unwrap();
+        serde_json::from_str(all.split("\r\n\r\n").nth(1).unwrap_or("")).unwrap_or(Value::Null)
+    }
+
+    /// GET /mcp with a session: the notification stream, as lines
+    async fn listen(&self, token: &str, sid: &str) -> (u16, tokio::io::Lines<tokio::io::BufReader<tokio::net::TcpStream>>) {
+        use tokio::io::AsyncBufReadExt;
+        let mut s = tokio::net::TcpStream::connect(&self.addr).await.unwrap();
+        s.write_all(format!("GET /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {token}\r\nMcp-Session-Id: {sid}\r\n\r\n").as_bytes()).await.unwrap();
+        let mut lines = tokio::io::BufReader::new(s).lines();
+        let status = lines.next_line().await.unwrap().unwrap_or_default().split_whitespace().nth(1).unwrap_or("0").parse().unwrap();
+        (status, lines)
+    }
+
     async fn rpc(&self, token: Option<&str>, method: &str, params: Value) -> (u16, Value) {
         let id = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let (status, body) = self.raw(token, &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string()).await;
@@ -326,8 +355,49 @@ async fn the_client_contract() {
     assert!(m.read(&other_tenant_tok, &format!("rt://turn/{turn}")).await.is_err(), "another tenant cannot read the turn");
     assert!(m.read(&other_tenant_tok, "rt://agent/bot").await.is_err());
 
+    // 1.6, watching: a turn is subscribed to as a resource; the session's GET stream says resources/updated with the
+    // turn's URI whenever the record changes (a step written or grown, the turn ended); the client reads the record
+    async fn updated(l: &mut tokio::io::Lines<tokio::io::BufReader<tokio::net::TcpStream>>) -> Option<String> {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        while let Ok(Ok(Some(line))) = tokio::time::timeout_at(deadline, l.next_line()).await {
+            if let Some(d) = line.strip_prefix("data: ") {
+                let v: Value = serde_json::from_str(d).unwrap();
+                assert_eq!(v["method"], "notifications/resources/updated");
+                return v["params"]["uri"].as_str().map(str::to_string);
+            }
+        }
+        None
+    }
+    let (_, v) = m.rpc(None, "initialize", json!({})).await;
+    assert_eq!(v["result"]["capabilities"]["resources"]["subscribe"], true);
+    let (sa, sx) = (m.session().await, m.session().await);
+    assert_ne!(sa, sx, "every initialize issues its own session");
+    let (_, v) = m.rpc(Some(&tok_a), "resources/subscribe", json!({"uri": "rt://agent/bot/turns"})).await;
+    assert_eq!(v["error"]["code"], -32600, "no session, no subscription: {v}");
+    assert_eq!(m.rpc_in(&stok, &sa, "resources/subscribe", json!({"uri": "rt://agent/bot/turns"})).await["error"]["code"], -32601, "an agent session watches nothing");
+    assert_eq!(m.rpc_in(&tok_a, &sa, "resources/subscribe", json!({"uri": "rt://agent/bot"})).await["error"]["code"], -32602);
+    assert_eq!(m.rpc_in(&tok_a, &sa, "resources/subscribe", json!({"uri": "rt://agent/nobody/turns"})).await["error"]["code"], -32002);
+    assert_eq!(m.rpc_in(&other_tenant_tok, &sx, "resources/subscribe", json!({"uri": "rt://agent/bot/turns"})).await["error"]["code"], -32002, "another tenant's agent is not found");
+    let (st, mut live) = m.listen(&tok_a, &sa).await;
+    assert_eq!(st, 200);
+    assert_eq!(m.listen(&tok_b, &sa).await.0, 404, "a session belongs to the client that first used it");
+    assert_eq!(m.listen(&stok, &sa).await.0, 401);
+    assert_eq!(m.rpc_in(&tok_a, &sa, "resources/subscribe", json!({"uri": "rt://agent/bot/turns"})).await["result"], json!({}));
+    db.execute("INSERT INTO rt.step (turn_id, seq, kind, content) VALUES ($1, 3, 'response', 'Wri')", &[&turn]).await.unwrap();
+    assert_eq!(updated(&mut live).await, Some(format!("rt://turn/{turn}")), "a step written rings the agent's watchers with the turn");
+    db.execute("UPDATE rt.step SET content = 'Writing.' WHERE turn_id = $1 AND seq = 3", &[&turn]).await.unwrap();
+    assert_eq!(updated(&mut live).await, Some(format!("rt://turn/{turn}")), "a step grown rings again");
+    let t = m.read(&tok_a, &format!("rt://turn/{turn}?after=3")).await.unwrap();
+    assert_eq!((t["steps"].as_array().unwrap().len(), t["steps"][0]["content"].as_str()), (1, Some("Writing.")), "after = from that seq on");
+    assert!(t["thread"].is_string());
+    let (st, mut other) = m.listen(&other_tenant_tok, &sx).await;
+    assert_eq!(st, 200);
+
     // retire: the row goes, the name becomes the retiring client's, its pending mail is now receivable
     db.execute("UPDATE rt.turn SET ended_at = now(), stop_reason = 'end_turn' WHERE id = $1", &[&turn]).await.unwrap();
+    assert_eq!(updated(&mut live).await, Some(format!("rt://turn/{turn}")), "the turn's end rings");
+    assert_eq!(updated(&mut other).await, None, "another tenant hears nothing");
+    assert_eq!(m.rpc_in(&tok_a, &sa, "resources/unsubscribe", json!({"uri": "rt://agent/bot/turns"})).await["result"], json!({}));
     let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "retire": true})).await;
     assert!(!err && r["retired"] == true, "{r}");
     assert!(r["pending_mail_now_yours"].as_i64().unwrap() >= 3, "{r}");

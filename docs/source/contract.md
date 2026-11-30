@@ -4,7 +4,7 @@ This page is the whole client-facing contract of the hub. The hub is an MCP serv
 
 ## Transport
 
-The hub speaks MCP protocol version `2025-06-18` at `POST /mcp`. Each request is one JSON-RPC message. Each reply is one JSON body. The server info is `{"name": "arun-hub", "version": <crate version>}`. The capabilities are `{"tools": {}, "resources": {}}`.
+The hub speaks MCP protocol version `2025-06-18` at `POST /mcp`. Each request is one JSON-RPC message. Each reply is one JSON body. The server info is `{"name": "arun-hub", "version": <crate version>}`. The capabilities are `{"tools": {}, "resources": {"subscribe": true}}`. `initialize` returns an `Mcp-Session-Id` header; send it back on `resources/subscribe` and on the `GET /mcp` stream. Nothing else needs it.
 
 | Request | Reply |
 |---|---|
@@ -12,7 +12,8 @@ The hub speaks MCP protocol version `2025-06-18` at `POST /mcp`. Each request is
 | `POST /mcp` with no `id` (a notification such as `notifications/initialized`) | HTTP 202, empty body |
 | `initialize`, `ping` | answered without a token |
 | any other method without a bearer token, or with an unknown token | HTTP 401, empty body |
-| `GET /mcp` | HTTP 405, empty body |
+| `GET /mcp` with `Mcp-Session-Id` and a client token | the session's notification stream (SSE); 401 without a client token, 404 if the session belongs to another client |
+| `GET /mcp` without a session, `DELETE /mcp` | HTTP 405, empty body |
 | any other path | HTTP 404 |
 
 Send the token as `Authorization: Bearer <token>`.
@@ -212,7 +213,7 @@ Resources are read-only and always inside your tenant. Only client tokens may us
 |---|---|
 | `rt://agent/{name}` | an agent: charter, body, servers (header values redacted) |
 | `rt://agent/{name}/turns{?before,limit}` | an agent's turns, newest first, paged by id |
-| `rt://turn/{id}` | one turn with its steps so far (a live turn shows its progress) |
+| `rt://turn/{id}{?after}` | one turn with its steps so far (a live turn shows its progress); `after` = only steps from that `seq` on |
 
 `resources/read` takes `uri` and returns `{"contents": [{"uri", "mimeType": "application/json", "text": "<JSON>"}]}`. The three JSON documents:
 
@@ -220,7 +221,7 @@ Resources are read-only and always inside your tenant. Only client tokens may us
 
 `rt://agent/{name}/turns?before=<id>&limit=<n>`: `{"agent", "turns": [...], "next_before"}`. Each turn has the turn fields below, without `agent`, `live` and `steps`. Turns come newest first. `before` defaults to no bound. `limit` defaults to 50 and is clamped to 1 to 500. A query value that is not an integer is ignored. Pass `next_before` as `before` for the next page. `next_before` is the id of the last turn returned, and `null` when the page is empty, so page until it is `null`. For a name with no agent the page is empty; it is not an error.
 
-`rt://turn/{id}`: the turn fields below, plus `agent`, `live` and `steps`.
+`rt://turn/{id}?after=<seq>`: the turn fields below, plus `agent`, `thread` (the thread of the last message the turn answers), `live` and `steps`. With `after`, only the steps whose `seq` is at least `after`: pass the last `seq` you have, since that step may have grown.
 
 | Turn field | Meaning |
 |---|---|
@@ -233,6 +234,16 @@ Resources are read-only and always inside your tenant. Only client tokens may us
 
 `live` is true when `ended_at` is `null`. Each step is `{"seq", "kind", "content", "update", "at"}`, in `seq` order. `kind` is `response` (assistant text) or `tool` (one tool call; `content` is its name, `update` is the merged tool-call update).
 
+### Watching (1.6)
+
+`resources/subscribe` takes `uri`, either `rt://agent/{name}/turns` (every turn of that agent) or `rt://turn/{id}` (one turn), and needs the session's `Mcp-Session-Id`. Whenever what `rt://turn/{id}` returns changes (the turn begins or ends, a step is written or grows), the session's `GET /mcp` stream carries
+
+```json
+{"jsonrpc": "2.0", "method": "notifications/resources/updated", "params": {"uri": "rt://turn/42"}}
+```
+
+then read the turn. A subscription to an agent's turns is rung with the URI of the turn that changed. The stream carries no content and repeats are merged, so a burst of steps is one notification per read. After the hub loses its database listener it rings every subscription once with the subscribed URI itself: read it again. `resources/unsubscribe` takes the same `uri`. A session lives in the hub that issued it; one with no open stream is forgotten after an hour unused, so after a reconnect to another hub, initialize and subscribe again. Watching is scoped like reading: the tenant. See {doc}`live`.
+
 An unknown agent name in `rt://agent/{name}`, an unknown or non-numeric turn id, a turn of another tenant, and an unknown URI shape all read as not found (`-32002`).
 
 ## JSON-RPC errors
@@ -240,12 +251,13 @@ An unknown agent name in `rt://agent/{name}`, an unknown or non-numeric turn id,
 | Code | When |
 |---|---|
 | `-32700` | the body is not JSON (HTTP 400) |
+| `-32600` | `resources/subscribe` without an `Mcp-Session-Id`, a session of another client, or more than 1000 subscriptions on one session |
 | `-32601` | `an agent session has no resources` for an agent token calling a resource method; `method not found` for any other unknown method |
 | `-32602` | `unknown tool`: an unknown tool name, or a tool the token's kind does not have (an agent calling `receive`) |
 | `-32002` | `resource not found` |
 | `-32000` | a database error. The text is `db: <error>` when the hub cannot connect, and the bare error otherwise |
 | HTTP 401 | no token, or an unknown token |
-| HTTP 405 | `GET /mcp` |
+| HTTP 405 | `GET /mcp` without a session, `DELETE /mcp` |
 
 ## Guarantees and loss modes
 
@@ -255,7 +267,8 @@ An unknown agent name in `rt://agent/{name}`, an unknown or non-numeric turn id,
 - **A send is fenced to a live turn.** An agent token writes only inside the live turn of its own session. A send after the lease ended is refused.
 - **The harness calls your servers directly.** The runtime is not in that path. A turn that is retried may call the same tool again, so make those tools idempotent. This follows from retried turns; the runtime does not deduplicate calls to your servers.
 - **Private hosts are refused at upsert, and DNS rebinding is a residual.** The hub resolves a hostname when you call `agent`. The harness resolves it again at connect time. A name that resolves to a public address at upsert and a private one later is not caught. Egress policy on the harness process is the containment. The checked ranges are loopback, link-local, private, unspecified, broadcast, `0.0.0.0/8`, `100.64.0.0/10`, and for IPv6 loopback, unspecified, unique-local and link-local, and IPv4-mapped IPv6 of the IPv4 ranges. A hostname that resolves to no address is refused as well. The operator may allow them with `ARUN_ALLOW_PRIVATE_SERVERS`, set to any non-empty value.
-- **`resources/subscribe` is not built.** The SSE stream is not built. `GET /mcp` is 405. Poll `receive`, or read `rt://turn/{id}`, which shows a live turn's steps so far.
+- **A notification is a doorbell.** It names a turn and carries nothing else; the record is the truth. A missed one costs a moment: the next one, or the turn's end, rings again.
+- **Mail is still pulled.** There is no push of messages: `receive` (with `wait`) is how mail arrives.
 - **A gateway refusal ends a failed attempt by its cause.** When an attempt fails and the gateway answered 402 on it, a turn token cap ends it `budget`. That counts against the span's `ARUN_MAX_ATTEMPTS`, so a span that keeps hitting the cap is quarantined and the sender is told. A daily cap on the credential ends it `held`. `held` never counts against the span. The agent is not dispatched for 10 minutes after a `held` turn, and the mail waits. A turn that spends more than `turn_token_cap` is also cancelled and ends `budget`.
 - **A credential needs a gateway.** An agent with a `credential` runs only when the runtime has a gateway and the harness has a gateway mapping. Otherwise its mail waits, and the runtime logs that once.
 - **Infra failures quarantine late.** Attempts that end `infra` are counted apart. A span is quarantined after 3 × `ARUN_MAX_ATTEMPTS` of them, or after `ARUN_MAX_ATTEMPTS` attempts ending `expired`, `error`, `timeout` or `budget`. `ARUN_MAX_ATTEMPTS` defaults to 3.

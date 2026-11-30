@@ -2,20 +2,42 @@
 //!   - an AGENT SESSION token (minted per harness session) sees one tool, `send`, fenced to its live turn;
 //!   - a CLIENT token (`c_…`, minted by the operator per tenant) sees `send`, `receive`, `agent`, and the resources
 //!     `rt://agent/{name}`, `rt://agent/{name}/turns`, `rt://turn/{id}`.
-//! Tools are writes; reads are resources. SQL underneath is the implementation, never the contract.
-//! The HTTP side is the smallest HTTP/1.1 that MCP's streamable transport needs (POST + JSON reply; GET → 405).
+//! Tools are writes; reads are resources, and a turn is watched by subscribing to it (resources/subscribe): the hub
+//! says `notifications/resources/updated` on the session's GET stream and the client reads the record again. SQL
+//! underneath is the implementation, never the contract.
+//! The HTTP side is the smallest HTTP/1.1 that MCP's streamable transport needs (POST + JSON reply; GET with an
+//! Mcp-Session-Id → the session's notification stream; GET without one → 405).
 
 use crate::pg;
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 pub const MCP_VERSION: &str = "2025-06-18";
 /// A client token starts with this; a session token is bare hex. One prefix test picks the lookup.
 pub const CLIENT_PREFIX: &str = "c_";
-const LAGGED: &str = "lagged";
+/// The record's doorbell (sql/rt.sql, 1.6): {tenant, agent, turn} whenever what rt://turn/{id} returns changes.
+const TURN_CHANNEL: &str = "rt_turn";
+/// A session with no open stream is forgotten after this long unused (its subscriptions with it).
+const SESSION_IDLE: Duration = Duration::from_secs(3600);
+const SESSION_SUBS: usize = 1000;
+
+/// One MCP session's subscriptions, held by the hub that issued the session id. A turn-changed doorbell queues the
+/// turn's URI in `pending` (a set: a busy turn is one notification per read, never a backlog) and wakes the stream.
+struct Session {
+    tenant: String,
+    client: String,
+    subs: HashSet<String>,
+    pending: HashSet<String>,
+    wake: Arc<tokio::sync::Notify>,
+    streams: usize,
+    seen: Instant,
+}
+type Sessions = Arc<Mutex<HashMap<String, Session>>>;
 
 pub struct Hub {
     pub dsn: String,
@@ -28,14 +50,15 @@ pub struct Hub {
     pub allow_private_servers: bool,
     /// sends one turn attempt may make before the hub refuses the next (ARUN_TURN_SEND_CAP, default 32)
     pub send_cap: i64,
-    /// the live view's fan-out: one LISTEN on rt_agui per hub, started by the first GET /agui
-    live: tokio::sync::OnceCell<tokio::sync::broadcast::Sender<String>>,
+    sessions: Sessions,
+    /// one LISTEN on rt_turn per hub, started by the first subscription
+    doorbell: tokio::sync::OnceCell<()>,
 }
 
 impl Hub {
     pub fn new(dsn: String, lease_s: f64, ceiling_s: f64, allow_private_servers: bool) -> Hub {
         let send_cap = std::env::var("ARUN_TURN_SEND_CAP").ok().and_then(|v| v.parse().ok()).unwrap_or(32);
-        Hub { dsn, idle: tokio::sync::Mutex::new(Vec::new()), lease_s, ceiling_s, allow_private_servers, send_cap, live: tokio::sync::OnceCell::new() }
+        Hub { dsn, idle: tokio::sync::Mutex::new(Vec::new()), lease_s, ceiling_s, allow_private_servers, send_cap, sessions: Arc::default(), doorbell: tokio::sync::OnceCell::new() }
     }
 
     async fn db(&self) -> Result<pg::Client, String> {
@@ -47,28 +70,53 @@ impl Hub {
         pg::connect(&self.dsn).await.map_err(|e| e.to_string())
     }
 
-    /// Every NOTIFY on rt_agui, to every subscriber. The LISTEN reconnects forever; a gap (or a subscriber that falls
-    /// behind) is reported as `lagged`, never papered over: the reader then reads the record.
-    async fn live(&self) -> tokio::sync::broadcast::Receiver<String> {
-        self.live
+    /// The doorbell: LISTEN rt_turn, ringing every session subscribed to the turn or its agent's turns. Established
+    /// before the first subscribe returns; after a reconnect every subscription is rung once, since a NOTIFY sent
+    /// while no LISTEN was open is gone and the reader must look again.
+    async fn doorbell(&self) {
+        self.doorbell
             .get_or_init(|| async {
-                let (tx, _) = tokio::sync::broadcast::channel::<String>(1024);
-                let (out, dsn) = (tx.clone(), self.dsn.clone());
+                let (sessions, dsn) = (self.sessions.clone(), self.dsn.clone());
+                let mut rx = pg::listen(&dsn, TURN_CHANNEL).await.ok();
                 tokio::spawn(async move {
                     loop {
-                        if let Ok(mut rx) = pg::listen(&dsn, crate::agui::CHANNEL).await {
-                            while let Some(p) = rx.recv().await {
-                                let _ = out.send(p);
+                        if let Some(r) = rx.as_mut() {
+                            while let Some(p) = r.recv().await {
+                                ring(&sessions, &p);
                             }
                         }
-                        let _ = out.send(LAGGED.to_string());
-                        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                        rx = pg::listen(&dsn, TURN_CHANNEL).await.ok();
+                        if rx.is_some() {
+                            for s in sessions.lock().unwrap().values_mut() {
+                                s.pending.extend(s.subs.iter().cloned());
+                                s.wake.notify_one();
+                            }
+                        }
                     }
                 });
-                tx
             })
-            .await
-            .subscribe()
+            .await;
+    }
+
+    /// The session `sid`, bound to the client that first uses it; another client presenting it is refused.
+    fn session<R>(&self, sid: &str, tenant: &str, client: &str, f: impl FnOnce(&mut Session) -> R) -> Result<R, String> {
+        let mut all = self.sessions.lock().unwrap();
+        all.retain(|_, s| s.streams > 0 || s.seen.elapsed() < SESSION_IDLE);
+        let s = all.entry(sid.to_string()).or_insert_with(|| Session {
+            tenant: tenant.into(),
+            client: client.into(),
+            subs: HashSet::new(),
+            pending: HashSet::new(),
+            wake: Arc::default(),
+            streams: 0,
+            seen: Instant::now(),
+        });
+        if s.tenant != tenant || s.client != client {
+            return Err("this session belongs to another client".into());
+        }
+        s.seen = Instant::now();
+        Ok(f(s))
     }
 
     async fn release(&self, c: pg::Client) {
@@ -78,6 +126,29 @@ impl Hub {
                 idle.push(c);
             }
         }
+    }
+}
+
+/// One doorbell payload → the sessions that watch that turn, directly or through its agent's turns.
+fn ring(sessions: &Sessions, payload: &str) {
+    let Ok(v) = serde_json::from_str::<Value>(payload) else { return };
+    let (Some(tenant), Some(agent), Some(turn)) = (v["tenant"].as_str(), v["agent"].as_str(), v["turn"].as_i64()) else { return };
+    let (turns, one) = (format!("rt://agent/{agent}/turns"), format!("rt://turn/{turn}"));
+    for s in sessions.lock().unwrap().values_mut() {
+        if s.tenant == tenant && (s.subs.contains(&turns) || s.subs.contains(&one)) {
+            s.pending.insert(one.clone());
+            s.wake.notify_one();
+        }
+    }
+}
+
+/// What can be subscribed: an agent's turns (rung with the turn that changed) or one turn.
+fn watchable(uri: &str) -> Option<(&str, &str)> {
+    let path = uri.strip_prefix("rt://")?;
+    match path.split('/').collect::<Vec<_>>().as_slice() {
+        ["agent", name, "turns"] if !name.is_empty() => Some(("agent", *name)),
+        ["turn", id] if id.parse::<i64>().is_ok() => Some(("turn", *id)),
+        _ => None,
     }
 }
 
@@ -108,6 +179,7 @@ async fn conn(s: TcpStream, hub: Arc<Hub>) -> std::io::Result<()> {
         let (method, path) = (parts.next().unwrap_or("").to_string(), parts.next().unwrap_or("").to_string());
         let mut len = 0usize;
         let mut auth = None;
+        let mut sid: Option<String> = None;
         let mut close = false;
         loop {
             let mut h = String::new();
@@ -123,27 +195,35 @@ async fn conn(s: TcpStream, hub: Arc<Hub>) -> std::io::Result<()> {
                     "content-length" => len = v.trim().parse().unwrap_or(0),
                     "authorization" => auth = v.trim().strip_prefix("Bearer ").map(str::to_string),
                     "connection" => close = v.trim().eq_ignore_ascii_case("close"),
+                    "mcp-session-id" => sid = Some(v.trim().to_string()).filter(|s| !s.is_empty() && s.len() <= 128),
                     _ => {}
                 }
             }
         }
         let mut body = vec![0u8; len];
         r.read_exact(&mut body).await?;
-        if method == "GET" && (path == "/agui" || path.starts_with("/agui?")) {
-            return agui(w, auth, &path, &hub).await;
+        if let ("GET", "/mcp", Some(sid)) = (method.as_str(), path.as_str(), sid.as_deref()) {
+            return stream(w, auth, sid, &hub).await;
         }
+        let mut issued = None;
         let (status, reply) = match (method.as_str(), path.as_str()) {
             ("POST", "/mcp") => match serde_json::from_slice::<Value>(&body) {
-                Ok(req) => handle(req, auth.as_deref(), &hub).await,
+                Ok(req) => {
+                    if req.get("method").and_then(Value::as_str) == Some("initialize") {
+                        issued = Some(format!("s_{}", pg::token()));
+                    }
+                    handle(req, auth.as_deref(), sid.as_deref(), &hub).await
+                }
                 Err(_) => (400, Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "parse error"}}))),
             },
-            ("GET", "/mcp") => (405, None),
+            ("GET" | "DELETE", "/mcp") => (405, None),
             _ => (404, None),
         };
         let text = reply.map(|v| v.to_string()).unwrap_or_default();
         let head = format!(
-            "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\n{}Content-Length: {}\r\n\r\n",
             match status { 200 => "OK", 202 => "Accepted", 401 => "Unauthorized", 405 => "Method Not Allowed", 404 => "Not Found", _ => "Bad Request" },
+            issued.map(|s| format!("Mcp-Session-Id: {s}\r\n")).unwrap_or_default(),
             text.len()
         );
         w.write_all(head.as_bytes()).await?;
@@ -154,52 +234,45 @@ async fn conn(s: TcpStream, hub: Arc<Hub>) -> std::io::Result<()> {
     }
 }
 
-/// GET /agui[?agent=a,b]: the live view of the caller's agents as AG-UI events over SSE, for as long as the caller
-/// stays. Client tokens only, and only the agents that client owns (an event's scope is its agent's rt.agent.client).
-async fn agui(mut w: tokio::net::tcp::OwnedWriteHalf, auth: Option<String>, path: &str, hub: &Hub) -> std::io::Result<()> {
-    let who = match hub.db().await {
-        Ok(db) => {
-            let p = match auth.as_deref() {
-                Some(t) if t.starts_with(CLIENT_PREFIX) => principal(&db, t).await.ok().flatten(),
-                _ => None,
-            };
+/// GET /mcp with an Mcp-Session-Id: the session's notification stream (SSE), for as long as the client stays. Client
+/// tokens only. It carries `notifications/resources/updated` for what the session subscribed to, never content: the
+/// client reads the resource, so a missed or merged notification costs nothing but a moment.
+async fn stream(mut w: tokio::net::tcp::OwnedWriteHalf, auth: Option<String>, sid: &str, hub: &Hub) -> std::io::Result<()> {
+    let who = match (hub.db().await, auth.as_deref()) {
+        (Ok(db), Some(t)) if t.starts_with(CLIENT_PREFIX) => {
+            let p = principal(&db, t).await.ok().flatten();
             hub.release(db).await;
             p
         }
-        Err(_) => None,
+        _ => None,
     };
     let Some(Principal::Client { tenant, name }) = who else {
         w.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n").await?;
         return Ok(());
     };
-    let only: Vec<String> = path
-        .split_once('?')
-        .map(|(_, q)| q.split('&').filter_map(|kv| kv.strip_prefix("agent=")).flat_map(|v| v.split(',')).map(str::to_string).collect())
-        .unwrap_or_default();
-    let mut rx = hub.live().await;
-    w.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n: arun live\n\n").await?;
-    let lagged = json!({"type": "CUSTOM", "name": "lagged", "value": "events were missed: read the record"});
-    loop {
-        let ev = match tokio::time::timeout(std::time::Duration::from_secs(15), rx.recv()).await {
-            Err(_) => {
+    let Ok(wake) = hub.session(sid, &tenant, &name, |s| {
+        s.streams += 1;
+        s.wake.clone()
+    }) else {
+        w.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await?;
+        return Ok(());
+    };
+    let r = async {
+        w.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n").await?;
+        loop {
+            let due: Vec<String> = hub.session(sid, &tenant, &name, |s| s.pending.drain().collect()).unwrap_or_default();
+            for uri in due {
+                let n = json!({"jsonrpc": "2.0", "method": "notifications/resources/updated", "params": {"uri": uri}});
+                w.write_all(format!("event: message\ndata: {n}\n\n").as_bytes()).await?;
+            }
+            if tokio::time::timeout(Duration::from_secs(15), wake.notified()).await.is_err() {
                 w.write_all(b": ping\n\n").await?;
-                continue;
             }
-            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => lagged.clone(),
-            Ok(Err(_)) => return Ok(()),
-            Ok(Ok(p)) if p == LAGGED => lagged.clone(),
-            Ok(Ok(p)) => {
-                let Ok(v) = serde_json::from_str::<Value>(&p) else { continue };
-                let mine = v["tenant"] == tenant.as_str() && v["client"] == name.as_str();
-                let wanted = only.is_empty() || v["event"]["agent"].as_str().map_or(false, |a| only.iter().any(|o| o == a));
-                if !(mine && wanted) {
-                    continue;
-                }
-                v["event"].clone()
-            }
-        };
-        w.write_all(format!("data: {ev}\n\n").as_bytes()).await?;
+        }
     }
+    .await;
+    let _ = hub.session(sid, &tenant, &name, |s| s.streams -= 1);
+    r
 }
 
 /// Who holds the bearer.
@@ -291,7 +364,7 @@ fn tool_result(id: &Value, r: Result<Value, String>) -> (u16, Option<Value>) {
     }
 }
 
-async fn handle(req: Value, bearer: Option<&str>, hub: &Hub) -> (u16, Option<Value>) {
+async fn handle(req: Value, bearer: Option<&str>, sid: Option<&str>, hub: &Hub) -> (u16, Option<Value>) {
     let id = req.get("id").cloned().unwrap_or(Value::Null);
     let method = req.get("method").and_then(Value::as_str).unwrap_or("");
     if id.is_null() {
@@ -299,7 +372,7 @@ async fn handle(req: Value, bearer: Option<&str>, hub: &Hub) -> (u16, Option<Val
     }
     match method {
         "initialize" => {
-            return ok(&id, json!({"protocolVersion": MCP_VERSION, "capabilities": {"tools": {}, "resources": {}},
+            return ok(&id, json!({"protocolVersion": MCP_VERSION, "capabilities": {"tools": {}, "resources": {"subscribe": true}},
                                    "serverInfo": {"name": "arun-hub", "version": env!("CARGO_PKG_VERSION")}}));
         }
         "ping" => return ok(&id, json!({})),
@@ -310,12 +383,12 @@ async fn handle(req: Value, bearer: Option<&str>, hub: &Hub) -> (u16, Option<Val
         Ok(c) => c,
         Err(e) => return rpc_err(&id, -32000, &format!("db: {e}")),
     };
-    let r = handle_with(&req, &id, method, token, &mut db, hub).await;
+    let r = handle_with(&req, &id, method, token, sid, &mut db, hub).await;
     hub.release(db).await;
     r
 }
 
-async fn handle_with(req: &Value, id: &Value, method: &str, token: &str, db: &mut pg::Client, hub: &Hub) -> (u16, Option<Value>) {
+async fn handle_with(req: &Value, id: &Value, method: &str, token: &str, sid: Option<&str>, db: &mut pg::Client, hub: &Hub) -> (u16, Option<Value>) {
     let id = id.clone();
     let who = match principal(db, token).await {
         Ok(Some(p)) => p,
@@ -348,7 +421,33 @@ async fn handle_with(req: &Value, id: &Value, method: &str, token: &str, db: &mu
         ("resources/templates/list", Principal::Client { .. }) => ok(&id, json!({"resourceTemplates": [
             {"uriTemplate": "rt://agent/{name}", "name": "an agent: charter, body, servers (header values redacted)", "mimeType": "application/json"},
             {"uriTemplate": "rt://agent/{name}/turns{?before,limit}", "name": "an agent's turns, newest first, paged by id", "mimeType": "application/json"},
-            {"uriTemplate": "rt://turn/{id}", "name": "one turn with its steps so far (a live turn shows its progress)", "mimeType": "application/json"}]})),
+            {"uriTemplate": "rt://turn/{id}{?after}", "name": "one turn with its steps so far (a live turn shows its progress); after = only steps from that seq on (the last may have grown)", "mimeType": "application/json"}]})),
+        ("resources/subscribe" | "resources/unsubscribe", Principal::Client { tenant, name }) => {
+            let Some(sid) = sid else { return rpc_err(&id, -32600, "subscribing needs an MCP session: send the Mcp-Session-Id that initialize returned") };
+            let uri = p.get("uri").and_then(Value::as_str).unwrap_or("").to_string();
+            if method == "resources/unsubscribe" {
+                return match hub.session(sid, tenant, name, |s| s.subs.remove(&uri)) {
+                    Ok(_) => ok(&id, json!({})),
+                    Err(e) => rpc_err(&id, -32600, &e),
+                };
+            }
+            let Some((what, key)) = watchable(&uri) else { return rpc_err(&id, -32602, "only rt://agent/{name}/turns and rt://turn/{id} can be subscribed") };
+            let found = match what {
+                "agent" => db.query_opt("SELECT 1 FROM rt.agent WHERE tenant = $1 AND name = $2", &[tenant, &key]).await,
+                _ => db.query_opt("SELECT 1 FROM rt.turn WHERE tenant = $1 AND id = $2", &[tenant, &key.parse::<i64>().unwrap_or(0)]).await,
+            };
+            match found {
+                Ok(Some(_)) => {}
+                Ok(None) => return rpc_err(&id, -32002, "resource not found"),
+                Err(e) => return rpc_err(&id, -32000, &e.to_string()),
+            }
+            hub.doorbell().await;
+            match hub.session(sid, tenant, name, |s| (s.subs.len() < SESSION_SUBS || s.subs.contains(&uri)).then(|| s.subs.insert(uri))) {
+                Ok(Some(_)) => ok(&id, json!({})),
+                Ok(None) => rpc_err(&id, -32600, "too many subscriptions on this session"),
+                Err(e) => rpc_err(&id, -32600, &e),
+            }
+        }
         ("resources/read", Principal::Client { tenant, name }) => {
             let uri = p.get("uri").and_then(Value::as_str).unwrap_or("");
             match read_resource(db, tenant, name, uri).await {
@@ -357,7 +456,7 @@ async fn handle_with(req: &Value, id: &Value, method: &str, token: &str, db: &mu
                 Err(e) => rpc_err(&id, -32000, &e),
             }
         }
-        ("resources/list" | "resources/templates/list" | "resources/read", Principal::Agent { .. }) => rpc_err(&id, -32601, "an agent session has no resources"),
+        ("resources/list" | "resources/templates/list" | "resources/read" | "resources/subscribe" | "resources/unsubscribe", Principal::Agent { .. }) => rpc_err(&id, -32601, "an agent session has no resources"),
         _ => rpc_err(&id, -32601, "method not found"),
     }
 }
@@ -940,18 +1039,23 @@ async fn read_resource(db: &pg::Client, tenant: &str, client: &str, uri: &str) -
         ["turn", id] => {
             let Ok(id) = id.parse::<i64>() else { return Ok(None) };
             let Some(t) = db
-                .query_opt("SELECT id, harness, model, from_msg_id, to_msg_id, started_at, ended_at, stop_reason, tokens_in, tokens_out, error, agent FROM rt.turn WHERE tenant = $1 AND id = $2", &[&tenant, &id])
+                .query_opt(
+                    "SELECT t.id, t.harness, t.model, t.from_msg_id, t.to_msg_id, t.started_at, t.ended_at, t.stop_reason, t.tokens_in, t.tokens_out, t.error, t.agent, m.thread \
+                     FROM rt.turn t LEFT JOIN rt.message m ON m.id = t.to_msg_id WHERE t.tenant = $1 AND t.id = $2",
+                    &[&tenant, &id],
+                )
                 .await
                 .map_err(e)?
             else {
                 return Ok(None);
             };
             let steps = db
-                .query("SELECT seq, kind, content, update, at FROM rt.step WHERE turn_id = $1 ORDER BY seq", &[&id])
+                .query("SELECT seq, kind, content, update, at FROM rt.step WHERE turn_id = $1 AND seq >= $2 ORDER BY seq", &[&id, &(q("after").unwrap_or(0) as i32)])
                 .await
                 .map_err(e)?;
             let mut v = turn_json(&t);
             v["agent"] = json!(t.get::<_, String>(11));
+            v["thread"] = json!(t.get::<_, Option<String>>(12));
             v["live"] = json!(t.get::<_, Option<chrono::DateTime<chrono::Utc>>>(6).is_none());
             v["steps"] = Value::Array(
                 steps

@@ -254,3 +254,24 @@ ALTER TABLE rt.credential ADD COLUMN IF NOT EXISTS model_map jsonb NOT NULL DEFA
 DO $$ BEGIN
   ALTER TABLE rt.credential ADD CONSTRAINT credential_kind CHECK (kind IN ('openai', 'anthropic'));
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- ── 1.6: the record rings its own doorbell ───────────────────────────────────────────────────────────────────────────
+-- A turn is watched by subscribing to it (MCP resources/subscribe); what a watcher reads is the record itself. Every
+-- write that changes what rt://turn/{id} returns (a turn begun or ended, a step written or grown) sends NOTIFY rt_turn
+-- {tenant, agent, turn}, from whichever path or runtime wrote it. Postgres delivers it at commit and folds repeats
+-- within one transaction. The payload names the turn and nothing of its content: a reader reads the record.
+CREATE OR REPLACE FUNCTION rt.turn_touched() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE t rt.turn;
+BEGIN
+  IF TG_TABLE_NAME = 'turn' THEN
+    t := NEW;
+  ELSE
+    SELECT * INTO t FROM rt.turn WHERE id = NEW.turn_id;
+  END IF;
+  PERFORM pg_notify('rt_turn', json_build_object('tenant', t.tenant, 'agent', t.agent, 'turn', t.id)::text);
+  RETURN NULL;
+END $$;
+CREATE OR REPLACE TRIGGER turn_begun AFTER INSERT ON rt.turn FOR EACH ROW EXECUTE FUNCTION rt.turn_touched();
+CREATE OR REPLACE TRIGGER turn_ended AFTER UPDATE OF ended_at ON rt.turn FOR EACH ROW
+  WHEN (OLD.ended_at IS DISTINCT FROM NEW.ended_at) EXECUTE FUNCTION rt.turn_touched();
+CREATE OR REPLACE TRIGGER step_written AFTER INSERT OR UPDATE ON rt.step FOR EACH ROW EXECUTE FUNCTION rt.turn_touched();
