@@ -268,6 +268,7 @@ pub fn tools_for(p: &Principal) -> Vec<Value> {
                         "name": {"type": "string"}, "url": {"type": "string"}, "headers": {"type": "object", "additionalProperties": {"type": "string"}}}}},
                     "turn_token_cap": {"type": "integer"}, "retire": {"type": "boolean"},
                     "keep": {"type": "string", "description": "turn | <seconds> | forever | auto | default"}, "stop": {"type": "boolean"},
+                    "withdraw": {"type": "boolean", "description": "take back a stopped agent's pending mail unread (status withdrawn), so you can hand it on another way"},
                     "session": {"type": "string", "description": "adopt a session the harness already stored (a resume harness loads it on the next turn instead of opening a new one); '' forgets it"},
                     "retain": {"type": "string", "description": "all (default) | none: keep only a hash and length of its mail and no step text once a turn is done with them"},
                     "max_turn_s": {"type": "integer", "description": "its own turn ceiling, 30..86400 seconds (default: the runtime's)"},
@@ -722,11 +723,35 @@ async fn agent_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Value, a
     if let Some(q) = stop_sql {
         tx.execute(q, &[&tenant, &name]).await.map_err(|e| e.to_string())?;
     }
+    // withdraw: a STOPPED agent's pending mail is taken back unread (status 'withdrawn'), so a client that hands the
+    // same work on another way (its own re-send) never has it answered twice. Only once no turn of it is live.
+    let mut withdrawn = None;
+    if a.get("withdraw").and_then(Value::as_bool) == Some(true) {
+        let r = tx
+            .query_one(
+                "SELECT stopped_at IS NOT NULL, EXISTS (SELECT 1 FROM rt.turn WHERE tenant = $1 AND agent = $2 AND ended_at IS NULL) FROM rt.agent WHERE tenant = $1 AND name = $2",
+                &[&tenant, &name],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        if !r.get::<_, bool>(0) || r.get::<_, bool>(1) {
+            return Err("withdraw takes back a STOPPED agent's mail, once its last turn has ended: stop it, then withdraw".into());
+        }
+        let n = tx
+            .execute("UPDATE rt.message SET status = 'withdrawn', delivered_at = now() WHERE tenant = $1 AND to_agent = $2 AND status = 'pending'", &[&tenant, &name])
+            .await
+            .map_err(|e| e.to_string())?;
+        withdrawn = Some(n);
+    }
     // the name is now the agent's: a client that owned it hands it over
     tx.execute("DELETE FROM rt.client_name WHERE tenant = $1 AND name = $2", &[&tenant, &name]).await.map_err(|e| e.to_string())?;
     let st = tx.query_one("SELECT keep, stopped_at IS NOT NULL FROM rt.agent WHERE tenant = $1 AND name = $2", &[&tenant, &name]).await.map_err(|e| e.to_string())?;
     tx.commit().await.map_err(|e| e.to_string())?;
-    Ok(json!({"name": name, "created": !exists, "keep": st.get::<_, Option<String>>(0).unwrap_or_else(|| "default".into()), "stopped": st.get::<_, bool>(1)}))
+    let mut out = json!({"name": name, "created": !exists, "keep": st.get::<_, Option<String>>(0).unwrap_or_else(|| "default".into()), "stopped": st.get::<_, bool>(1)});
+    if let Some(n) = withdrawn {
+        out["withdrawn"] = json!(n);
+    }
+    Ok(out)
 }
 
 /// A client's provider key: stored for the gateway, never read back. Owned by the client that stored it.

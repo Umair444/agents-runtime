@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS rt.message (
   reply_to     bigint REFERENCES rt.message (id),
   body         text NOT NULL,
   key          text,
-  status       text NOT NULL DEFAULT 'pending',   -- pending | delivered
+  status       text NOT NULL DEFAULT 'pending',   -- pending | delivered | withdrawn (taken back unread by its client, 1.5)
   created_at   timestamptz NOT NULL DEFAULT now(),
   delivered_at timestamptz,
   delivery     jsonb

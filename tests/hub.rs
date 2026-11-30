@@ -134,8 +134,16 @@ async fn the_client_contract() {
     let (_, res) = m.rpc(Some(&tok_a), "resources/read", json!({"uri": "rt://agent/bot"})).await;
     let v: Value = serde_json::from_str(res["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
     assert!(v["keep"] == "forever" && v["stopped_at"].is_string(), "{v}");
+    // withdraw (1.5): a stopped agent's pending mail is taken back unread; a running agent's never is
+    let held: i64 = db.query_one("INSERT INTO rt.message (tenant, from_agent, to_agent, body) VALUES ($1, 'x', 'bot', 'waiting') RETURNING id", &[&tenant]).await.unwrap().get(0);
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "withdraw": true})).await;
+    assert!(!err && r["withdrawn"] == 1, "{r}");
+    let st: String = db.query_one("SELECT status FROM rt.message WHERE id = $1", &[&held]).await.unwrap().get(0);
+    assert_eq!(st, "withdrawn");
     let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "keep": "default", "stop": false})).await;
     assert!(!err && r["keep"] == "default" && r["stopped"] == false, "{r}");
+    let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "withdraw": true})).await;
+    assert!(err && r.as_str().unwrap_or("").contains("STOPPED"), "a running agent's mail is never withdrawn: {r}");
     let (err, r) = m.tool(&tok_a, "agent", json!({"name": "bot", "keep": "120"})).await;
     assert!(!err && r["keep"] == "120", "{r}");
     m.tool(&tok_a, "agent", json!({"name": "bot", "keep": "default"})).await;

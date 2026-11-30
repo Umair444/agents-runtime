@@ -14,6 +14,8 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 
 pub const TOKEN_PREFIX: &str = "g_";
+/// broken streams one turn may cost before the gateway stops forwarding its calls
+pub const MIDSTREAM_CAP: i64 = 3;
 
 pub struct Gateway {
     pub dsn: String,
@@ -248,6 +250,16 @@ impl Gateway {
                 }
             }
         }
+        // a provider that keeps breaking its stream mid-answer is not retried without end on the turn's money: after
+        // MIDSTREAM_CAP broken streams the rest of the turn's calls are refused here, never forwarded (lab L5: opencode
+        // retried a broken stream 1028 times in one 60 s lease)
+        if let Some(t) = turn_id {
+            let broken: i64 = db.query_one("SELECT count(*) FROM rt.call WHERE turn_id = $1 AND note = 'midstream'", &[&t]).await.map_err(e500)?.get(0);
+            if broken >= MIDSTREAM_CAP {
+                self.note(db, &who, turn_id, shared, &path, 503, "midstream_cap").await;
+                return Err((503, format!("the provider broke {broken} streams mid-answer on this turn; no more calls are forwarded for it")));
+            }
+        }
         if let Some(daily) = who.daily_cap {
             let used = used_today(db, &who).await.map_err(e500)?;
             if used >= daily {
@@ -354,6 +366,7 @@ impl Gateway {
                 let mut stream = resp.bytes_stream();
                 let mut all = Vec::new();
                 let mut client_gone = false;
+                let mut broke = false;
                 loop {
                     match stream.next().await {
                         Some(Ok(c)) => {
@@ -362,7 +375,11 @@ impl Gateway {
                                 client_gone = true;
                             }
                         }
-                        Some(Err(_)) | None => break,
+                        Some(Err(_)) => {
+                            broke = true;
+                            break;
+                        }
+                        None => break,
                     }
                 }
                 drop(tx);
@@ -371,7 +388,9 @@ impl Gateway {
                     Some(u) => (Some(u), false),
                     None => (Some(((body_len / 4) as i64, 0)), true),   // from the REQUEST only: a response's bytes are not tokens (review H3)
                 };
-                record_retry(&dsn, &who, turn_id, shared, &p, status, usage, estimated).await;
+                // a provider that drops the stream after answering began: no fallback can follow (the harness has the
+                // first bytes), so the call is noted `midstream` and the turn ends infra, never an attempt (review U2/V4)
+                record_retry(&dsn, &who, turn_id, shared, &p, status, usage, estimated, broke.then_some("midstream")).await;
                 let _ = done_tx.send(());
             });
             return Ok(Upstream::Stream { status, content_type, chunks: rx, done: done_rx });
@@ -387,8 +406,8 @@ impl Gateway {
             (None, 200, false) => (Some(((body_len / 4) as i64, 0)), true),
             _ => (None, false),
         };
-        if !record_with(db, &who, turn_id, shared, &path, status, usage, estimated).await {
-            record_retry(&self.dsn, &who, turn_id, shared, &path, status, usage, estimated).await;
+        if !record_with(db, &who, turn_id, shared, &path, status, usage, estimated, None).await {
+            record_retry(&self.dsn, &who, turn_id, shared, &path, status, usage, estimated, None).await;
         }
         Ok(Upstream::Whole { status, content_type, body: bytes.to_vec() })
     }
@@ -417,15 +436,15 @@ impl Gateway {
 
 /// One rt.call row and the turn's running spend. Returns false if the write failed (the caller retries once on a
 /// fresh connection and logs; a lost row would undercount a cap in silence; review N3).
-async fn record_with(db: &pg::Client, who: &Who, turn_id: Option<i64>, shared: bool, path: &str, status: u16, usage: Option<(i64, i64)>, estimated: bool) -> bool {
+async fn record_with(db: &pg::Client, who: &Who, turn_id: Option<i64>, shared: bool, path: &str, status: u16, usage: Option<(i64, i64)>, estimated: bool, note: Option<&str>) -> bool {
     let (ti, to) = match usage {
         Some((i, o)) => (Some(i), Some(o)),
         None => (None, None),
     };
     let ok = db
         .execute(
-            "INSERT INTO rt.call (tenant, pool, harness, model, credential, turn_id, shared, path, status, tokens_in, tokens_out, estimated, pgid) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
-            &[&who.tenant, &who.pool, &who.harness, &who.model, &who.credential, &turn_id, &shared, &path, &(status as i32), &ti, &to, &estimated, &who.pgid],
+            "INSERT INTO rt.call (tenant, pool, harness, model, credential, turn_id, shared, path, status, tokens_in, tokens_out, estimated, pgid, note) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+            &[&who.tenant, &who.pool, &who.harness, &who.model, &who.credential, &turn_id, &shared, &path, &(status as i32), &ti, &to, &estimated, &who.pgid, &note],
         )
         .await
         .is_ok();
@@ -442,9 +461,9 @@ async fn record_with(db: &pg::Client, who: &Who, turn_id: Option<i64>, shared: b
     ok
 }
 
-async fn record_retry(dsn: &str, who: &Who, turn_id: Option<i64>, shared: bool, path: &str, status: u16, usage: Option<(i64, i64)>, estimated: bool) {
+async fn record_retry(dsn: &str, who: &Who, turn_id: Option<i64>, shared: bool, path: &str, status: u16, usage: Option<(i64, i64)>, estimated: bool, note: Option<&str>) {
     match pg::connect(dsn).await {
-        Ok(db) if record_with(&db, who, turn_id, shared, path, status, usage, estimated).await => {}
+        Ok(db) if record_with(&db, who, turn_id, shared, path, status, usage, estimated, note).await => {}
         _ => eprintln!("gateway: FAILED to record a call ({} {} {path} {status}, usage {usage:?}); the caps undercount by it", who.tenant, who.credential),
     }
 }

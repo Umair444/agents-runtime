@@ -109,6 +109,43 @@ impl Translator {
     }
 }
 
+/// Text deltas leave at most every `EVERY` (and at once before any other event), so a long answer is a few NOTIFYs a
+/// second, not one per token, on the connection that also writes the record (review pass 20, Q).
+pub const EVERY: std::time::Duration = std::time::Duration::from_millis(100);
+
+#[derive(Default)]
+pub struct Coalesce {
+    buf: Option<(Value, std::time::Instant)>,
+}
+
+impl Coalesce {
+    pub fn push(&mut self, ev: Value) -> Vec<Value> {
+        if ev["type"] == "TEXT_MESSAGE_CONTENT" {
+            match &mut self.buf {
+                Some((b, at)) if b["messageId"] == ev["messageId"] => {
+                    let joined = format!("{}{}", b["delta"].as_str().unwrap_or(""), ev["delta"].as_str().unwrap_or(""));
+                    b["delta"] = Value::String(joined);
+                    if at.elapsed() >= EVERY || b["delta"].as_str().map_or(0, str::len) >= MAX_FIELD {
+                        return self.flush();
+                    }
+                    return Vec::new();
+                }
+                _ => {
+                    let out = self.flush();
+                    self.buf = Some((ev, std::time::Instant::now()));
+                    return out;
+                }
+            }
+        }
+        let mut out = self.flush();
+        out.push(ev);
+        out
+    }
+    pub fn flush(&mut self) -> Vec<Value> {
+        self.buf.take().map(|(b, _)| b).into_iter().collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,6 +172,20 @@ mod tests {
         assert_eq!(c[1]["content"], "body");
         assert!(t.update(&r, &json!({"sessionUpdate": "tool_call_update", "toolCallId": "x", "status": "in_progress"})).is_empty());
         assert!(t.close(&r).is_empty(), "nothing open after a tool");
+    }
+
+    #[test]
+    fn deltas_are_joined_until_another_event() {
+        let r = run();
+        let mut c = Coalesce::default();
+        let d = |t: &str| r.event("TEXT_MESSAGE_CONTENT", json!({"messageId": "7-1", "delta": t}));
+        assert!(c.push(d("a")).is_empty());
+        assert!(c.push(d("b")).is_empty());
+        let out = c.push(r.event("TEXT_MESSAGE_END", json!({"messageId": "7-1"})));
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0]["delta"], "ab");
+        assert_eq!(out[1]["type"], "TEXT_MESSAGE_END");
+        assert!(c.flush().is_empty());
     }
 
     #[test]

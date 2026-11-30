@@ -5,15 +5,16 @@
 #      rt.call rows on the credential that made them, and the agent's turn ends normally.
 #   L3 a chain is refused at put when it names itself, a missing credential, or another kind.
 #   L4 rt://harnesses lists every harness with the kind its gateway speaks.
+#   L5 a provider that breaks its stream mid-answer: the call is noted `midstream`, the turn is never an attempt.
 set -u
 cd "$(dirname "$0")/.."
 : "${ARUN_DSN:=$(command grep ^ARUN_DSN= lab/.env | cut -d= -f2-)}"
 HUB=127.0.0.1:8571; GW=127.0.0.1:8580; BIN=target/release/arun; OUT=lab/log/live; mkdir -p $OUT
 q() { psql "$ARUN_DSN" -Atqc "$1"; }
-stop() { fuser -k 8571/tcp 8580/tcp 8490/tcp 8491/tcp >/dev/null 2>&1; }
+stop() { fuser -k 8571/tcp 8580/tcp 8490/tcp 8491/tcp 8492/tcp >/dev/null 2>&1; }
 stop; sleep 0.5
 $BIN migrate >/dev/null 2>&1 || ARUN_DSN="$ARUN_DSN" $BIN migrate
-(setsid nohup python3 lab/stub_provider.py 8490 >/dev/null 2>&1 &); (setsid nohup python3 lab/stub_provider.py 8491 429 >/dev/null 2>&1 &)
+(setsid nohup python3 lab/stub_provider.py 8490 >/dev/null 2>&1 &); (setsid nohup python3 lab/stub_provider.py 8491 429 >/dev/null 2>&1 &); (setsid nohup python3 lab/stub_provider.py 8492 drop >/dev/null 2>&1 &)
 (ARUN_DSN="$ARUN_DSN" ARUN_HOME=lab ARUN_HARNESSES=lab/harnesses.json ARUN_HUB=$HUB ARUN_GATEWAY=$GW ARUN_SLOTS=2 ARUN_LEASE_S=60 ARUN_MAX_TURN_S=120 ARUN_POLL_MS=100 ARUN_ALLOW_PRIVATE_SERVERS=1 setsid nohup $BIN run >> lab/log/arun.log 2>&1 &)
 T0=$(date +%s); until curl -s -o /dev/null "http://$HUB/mcp" || [ $(( $(date +%s)-T0 )) -gt 10 ]; do sleep 0.2; done
 TOK=$(ARUN_DSN="$ARUN_DSN" $BIN client default lab-client 2>/dev/null); OTHER=$(ARUN_DSN="$ARUN_DSN" $BIN client default lab-other 2>/dev/null)
@@ -56,5 +57,16 @@ echo "=== L4: rt://harnesses"
 H=$(rpc resources/read '{"uri":"rt://harnesses"}' | jq -c '.result.contents[0].text | fromjson | map({(.name): .credential_kind}) | add')
 echo "  $H"
 verdict "$(echo "$H" | jq '.opencode == "openai" and (has("dsh"))' | command grep -c true)" "L4 harnesses and their kinds"
+echo "=== L5: a stream broken mid-answer"
+echo "  put: $(tool credential '{"name":"stub-drop","base_url":"http://127.0.0.1:8492","secret":"lab"}')"
+echo "  agent: $(tool agent '{"name":"probe","credential":"stub-drop"}')"
+M=$(tool send '{"from":"owner","to":"probe","body":"Reply with one word.","thread":"t-drop"}' | jq -r .id)
+T0=$(date +%s); until [ -n "$(q "select 1 from rt.turn where agent='probe' and from_msg_id<=$M and to_msg_id>=$M and ended_at is not null")" ] || [ $(( $(date +%s)-T0 )) -gt 150 ]; do sleep 1; done
+TID=$(q "select id from rt.turn where agent='probe' and from_msg_id<=$M and to_msg_id>=$M order by id desc limit 1")
+echo "  turn $TID: $(q "select stop_reason||' | '||left(coalesce(error,'-'),140) from rt.turn where id=$TID")"
+echo "  calls: $(q "select string_agg(n||' '||k, ', ') from (select coalesce(note,'-') k, count(*) n from rt.call where turn_id=$TID group by 1 order by 1) x")"
+verdict "$(q "select (count(*) between 1 and 3)::int from rt.call where turn_id=$TID and note='midstream'")" "L5 the broken stream is noted midstream, and forwarded at most 3 times"
+verdict "$(q "select (stop_reason not in ('expired','error','timeout','budget'))::int from rt.turn where id=$TID")" "L5 the turn is not an attempt"
+q "UPDATE rt.message SET status='delivered', delivered_at=now(), delivery='{\"lab\":\"cleared\"}' WHERE to_agent='probe' AND status='pending'" >/dev/null
 kill $P1 $P2 2>/dev/null; stop
 [ $FAIL = 0 ] && echo "LIVE: PASS" || echo "LIVE: FAIL"
