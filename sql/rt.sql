@@ -260,6 +260,11 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 -- write that changes what rt://turn/{id} returns (a turn begun or ended, a step written or grown) sends NOTIFY rt_turn
 -- {tenant, agent, turn}, from whichever path or runtime wrote it. Postgres delivers it at commit and folds repeats
 -- within one transaction. The payload names the turn and nothing of its content: a reader reads the record.
+-- The trade (review pass 24, 4): the NOTIFY rides the record write's own transaction. An error queuing it is caught
+-- below; but a full notify queue (8 GB, filled only by a LISTEN session left idle inside a transaction, which no hub
+-- does) fails at COMMIT, where no trigger can catch it, and the write fails with it. Commits that notify also take
+-- Postgres' global notify lock. Both are bounded by step writes (a few a second per live turn); a runtime that
+-- outgrows that moves the NOTIFY out of the write.
 CREATE OR REPLACE FUNCTION rt.turn_touched() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE t rt.turn;
 BEGIN
@@ -268,7 +273,10 @@ BEGIN
   ELSE
     SELECT * INTO t FROM rt.turn WHERE id = NEW.turn_id;
   END IF;
-  PERFORM pg_notify('rt_turn', json_build_object('tenant', t.tenant, 'agent', t.agent, 'turn', t.id)::text);
+  BEGIN
+    PERFORM pg_notify('rt_turn', json_build_object('tenant', t.tenant, 'agent', t.agent, 'turn', t.id)::text);
+  EXCEPTION WHEN OTHERS THEN NULL;   -- a doorbell that cannot ring never fails the record write it announces
+  END;
   RETURN NULL;
 END $$;
 CREATE OR REPLACE TRIGGER turn_begun AFTER INSERT ON rt.turn FOR EACH ROW EXECUTE FUNCTION rt.turn_touched();
