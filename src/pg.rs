@@ -3,12 +3,35 @@
 pub use tokio_postgres::{Client, Error};
 
 pub async fn connect(dsn: &str) -> Result<Client, Error> {
+    connect_cfg(config(dsn)?).await
+}
+
+/// Connect to another database on the server `dsn` names, as its user (`arun init` creates the runtime's database
+/// from the server's maintenance database). The password is looked up for `dsn` itself.
+pub async fn connect_to(dsn: &str, db: &str) -> Result<Client, Error> {
+    let mut cfg = config(dsn)?;
+    cfg.dbname(db);
+    connect_cfg(cfg).await
+}
+
+/// The database `dsn` names: its dbname, else (as libpq) its user's name.
+pub fn db_name(dsn: &str) -> Result<String, Error> {
+    let cfg: tokio_postgres::Config = dsn.parse()?;
+    Ok(cfg.get_dbname().or(cfg.get_user()).unwrap_or("postgres").to_string())
+}
+
+/// The parsed DSN, with its password from ~/.pgpass when it carries none.
+fn config(dsn: &str) -> Result<tokio_postgres::Config, Error> {
     let mut cfg: tokio_postgres::Config = dsn.parse()?;
     if cfg.get_password().is_none() {
         if let Some(pw) = pgpass(&cfg) {
             cfg.password(pw);
         }
     }
+    Ok(cfg)
+}
+
+async fn connect_cfg(cfg: tokio_postgres::Config) -> Result<Client, Error> {
     let (client, conn) = cfg.connect(tokio_postgres::NoTls).await?;
     tokio::spawn(async move {
         if let Err(e) = conn.await {
@@ -22,13 +45,7 @@ pub async fn connect(dsn: &str) -> Result<Client, Error> {
 /// yields None and the caller reconnects; a NOTIFY sent while no LISTEN is open is gone, by Postgres' design).
 pub async fn listen(dsn: &str, channel: &str) -> Result<tokio::sync::mpsc::UnboundedReceiver<String>, Error> {
     use futures_util::StreamExt;
-    let mut cfg: tokio_postgres::Config = dsn.parse()?;
-    if cfg.get_password().is_none() {
-        if let Some(pw) = pgpass(&cfg) {
-            cfg.password(pw);
-        }
-    }
-    let (client, mut conn) = cfg.connect(tokio_postgres::NoTls).await?;
+    let (client, mut conn) = config(dsn)?.connect(tokio_postgres::NoTls).await?;
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     let mut stream = futures_util::stream::poll_fn(move |cx| conn.poll_message(cx));
     let fwd = tx.clone();
