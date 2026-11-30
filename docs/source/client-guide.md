@@ -30,7 +30,7 @@ rpc() { curl -s "http://$HUB/mcp" -H "Authorization: Bearer $TOK" -H 'Content-Ty
 rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
 ```
 
-The reply carries `protocolVersion` `2025-06-18`, `capabilities` `{"tools":{},"resources":{}}` and `serverInfo.name` `arun-hub`. The hub keeps no session state and does not require `initialize` before other calls. `notifications/initialized` (a request with no `id`) returns HTTP 202 with no body.
+The reply carries `protocolVersion` `2025-06-18`, `capabilities` `{"tools":{},"resources":{"subscribe":true}}` and `serverInfo.name` `arun-hub`, with an `Mcp-Session-Id` header. The session matters only for watching turns; nothing else needs `initialize` first. `notifications/initialized` (a request with no `id`) returns HTTP 202 with no body.
 
 ```sh
 rpc '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
@@ -272,7 +272,7 @@ This pattern is a design for clients. The runtime does not know about forms. It 
 
 ## What a client must not expect
 
-- No push. The hub answers POST only, and `GET /mcp` returns 405. There is no server stream, no notification and no resource subscription. Poll `receive`. Poll `rt://turn/{id}` to watch a live turn.
+- No push of mail. Poll `receive` (with `wait`). Turns are watched by subscription: see {doc}`live`; `lab/watch.py` is a complete client in 60 lines.
 - No answer for every message. A span whose turns end `expired`, `error`, `timeout` or `budget` `ARUN_MAX_ATTEMPTS` times (default 3) is quarantined. Its rows are marked delivered with `delivery.quarantined` set to the quarantine turn's id. The sender gets a message from `arun`, thread `arun-quarantine-<agent>`, `reply_to` the first quarantined id, body starting `QUARANTINED:`. Handle that message as the answer.
 - No detection of a lost answer after a mid-turn kill. This is not built. The record shows the turn and its steps. Compare them with what you received.
 - No guarantee against a repeated answer. When a turn is retried on the same span, the hub absorbs the retry's first sends to the same recipient and thread and returns the earlier ids. A model can still send something different, or send nothing, on the retry.

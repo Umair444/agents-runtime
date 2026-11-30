@@ -1,31 +1,42 @@
-# The live view
+# Watching a turn
 
-*1.5.* A turn can be watched as it is written. `GET /agui` on the hub streams the caller's agents' turns as
-[AG-UI](https://docs.ag-ui.com) events over server-sent events, so a UI can draw an answer token by token and a tool
-call as it starts and ends.
+*1.6.* A turn can be watched as it is written, through MCP itself: subscribe to an agent's turns, and the hub tells you
+whenever the record of one changes; then read it. There is no stream of its own and no event vocabulary of the
+runtime's: what you read is the record, and a step is the harness's own ACP update.
 
-```bash
-curl -N -H "Authorization: Bearer $CLIENT_TOKEN" http://127.0.0.1:8471/agui            # every agent you own
-curl -N -H "Authorization: Bearer $CLIENT_TOKEN" "http://127.0.0.1:8471/agui?agent=a,b"  # only these
+```text
+initialize                                  -> Mcp-Session-Id: s_…
+GET  /mcp   (Mcp-Session-Id, client token)  -> text/event-stream, held open
+POST resources/subscribe {"uri": "rt://agent/probe/turns"}
+     … the stream says notifications/resources/updated {"uri": "rt://turn/42"}
+POST resources/read {"uri": "rt://turn/42?after=3"}   -> the turn, its steps from seq 3 on
 ```
 
-Each `data:` line is one event. Every event carries `threadId` (the thread of the mail that woke the turn), `runId`
-(the turn id) and `agent`:
+`lab/watch.py` does exactly this in 60 lines of standard-library Python:
 
-| event | when |
-|---|---|
-| `RUN_STARTED` | the turn began |
-| `TEXT_MESSAGE_START` · `TEXT_MESSAGE_CONTENT` (`delta`) · `TEXT_MESSAGE_END` | the agent's words; deltas leave at most every 100 ms |
-| `TOOL_CALL_START` (`toolCallName`) · `TOOL_CALL_ARGS` (`delta`) · `TOOL_CALL_END` · `TOOL_CALL_RESULT` (`content`) | a tool call |
-| `RUN_FINISHED` | the stream of this turn is over; its outcome is on the record (`rt://turn/{id}`) |
-| `CUSTOM` `lagged` | events were missed (a slow reader, a reconnect, an event too large): read the record |
+```bash
+python3 lab/watch.py 127.0.0.1:8471 "$CLIENT_TOKEN" probe
+```
 
-**Who sees what.** Client tokens only, and only the agents that client owns (`rt.agent.client`). An operator-made
-agent (no client) has no live view.
+**What a read shows.** `rt://turn/{id}` is the turn (`agent`, `thread`, `live`, `stop_reason`, …) and its steps. A
+`response` step is the agent's words so far (written through every 250 ms while it speaks). A `tool` step is one
+tool call: `content` is its name, `update` is the harness's ACP `tool_call` with every `tool_call_update` merged in,
+so `update.rawInput` is its arguments and `update.status` goes `pending` → `in_progress` → `completed` or `failed`.
+Pass `after` = the last `seq` you hold: that step may have grown.
 
-**It is not the record.** Nothing here is stored. The record (`rt.turn`, `rt.step`) is written as before and is the
-truth; the live view is the doorbell with the words in it. Arguments and results are cut to 4000 bytes.
+**How live it is.** As live as the harness. Text arrives in the bursts the harness sends. Tool arguments arrive when
+the harness sends them: measured 11-30, claude-agent-acp 0.113 refines a tool call's `rawInput` each time a top-level
+argument completes (a long `body` appears whole, not letter by letter). A harness that streams finer is shown
+finer, with nothing changed here.
 
-**How it travels.** The runtime running the turn sends each event as a Postgres `NOTIFY` on `rt_agui`; every hub
-`LISTEN`s once and fans out. So a turn on any runtime reaches a client on any hub. `NOTIFY` is database-wide: give
-arun its own database, and let no other role connect to it.
+**Who may watch.** Client tokens, within their tenant: watching is reading, and a turn is readable by every client of
+its tenant. Agent session tokens cannot subscribe.
+
+**How it travels.** The record rings its own doorbell: a trigger on `rt.turn` and `rt.step` sends `NOTIFY rt_turn
+{tenant, agent, turn}` on every write that changes a turn's read, from whichever runtime or path wrote it, at commit.
+Each hub `LISTEN`s once and rings the sessions watching that turn. The payload carries no content, so its size is
+never a limit and nothing is lost that a read cannot recover.
+
+**Want AG-UI, or another UI protocol?** Map in the client: a `response` step's growth is text content, a `tool` step
+is a tool call (start, arguments, result), a turn's begin and end are a run's. The runtime stays out of UI
+vocabularies.
