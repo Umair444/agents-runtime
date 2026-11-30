@@ -179,6 +179,7 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
     if !dead_procs.is_empty() {
         eprintln!("dispatch: dead runtime left {} harness group(s): killed, their gateway tokens revoked", dead_procs.len());
     }
+    hand_mid_turn(db, pool).await?;
     let free = sem.available_permits() as i64;
     if free == 0 {
         return Ok(());
@@ -417,50 +418,87 @@ pub fn outside_span(detail: &str) -> bool {
 /// (stop reason, usage, session id, steps written)
 type TurnOk = (String, Option<Usage>, String, i32);
 
-/// How often a running turn looks for new mail in its conversation (steering harnesses only).
-const STEER_POLL: Duration = Duration::from_secs(1);
-
-/// A turn's steer loop: stopped and abandoned when dropped (a fenced or failed turn); `finish` lets an in-flight
-/// follow-up settle first, so the span the turn closes on covers every message the harness took.
-struct Steer(Arc<std::sync::atomic::AtomicBool>, Option<JoinHandle<()>>);
-
-impl Steer {
-    async fn finish(&mut self) {
-        self.0.store(true, Ordering::Release);
-        if let Some(h) = self.1.take() {
-            let _ = tokio::time::timeout(Duration::from_secs(5), h).await;
+/// Mid-turn mail into the running turn (the harness's steering), on the turn's own connection: `injected` grows the
+/// span to cover it. Returns whether the turn still takes mail (false once the harness says the turn is over).
+async fn put_in(db: &pg::Client, client: &crate::acp::Client, sid: &str, c: &Claim, raw: bool, new: Vec<rebuild::WireMsg>) -> bool {
+    let (lo, top) = (new[0].id, new[new.len() - 1].id);
+    let text = if raw { rebuild::raw(&new) } else { rebuild::prompt(&c.agent, "", None, &[], &new, false) };
+    match client.steer(sid, &text).await.as_deref() {
+        Ok("injected") => {
+            match db.execute("UPDATE rt.turn SET to_msg_id = greatest(to_msg_id, $2) WHERE id = $1 AND ended_at IS NULL", &[&c.turn_id, &top]).await {
+                Ok(_) => eprintln!("turn {}: {}: messages {lo}..{top} put into the running turn", c.turn_id, c.agent),
+                // the harness has it, the record does not: it stays pending and the next turn sees it again (said, not hidden)
+                Err(e) => eprintln!("turn {}: {}: messages {lo}..{top} put in, but the span could not grow ({e}): they will come again", c.turn_id, c.agent),
+            }
+            true
         }
+        _ => false,   // the turn is ending (or the harness refused): the mail waits for the next turn
     }
 }
 
-impl Drop for Steer {
+/// A running turn registered for mid-turn mail (pool.steers) while its prompt runs; dropping it unregisters, so the
+/// dispatcher stops handing it mail the moment the prompt ends, is fenced, or fails.
+struct Steering(Arc<Pool>, i64);
+
+impl Drop for Steering {
     fn drop(&mut self) {
-        self.0.store(true, Ordering::Release);
-        if let Some(h) = self.1.take() {
-            h.abort();
-        }
+        self.0.steers.lock().unwrap().remove(&self.1);
     }
 }
 
-/// A conversation's pending mail with id > `after` (and <= `upto`), oldest first.
-async fn inbox(db: &pg::Client, c: &Claim, after: i64, upto: Option<i64>) -> Result<Vec<rebuild::WireMsg>, pg::Error> {
+fn wire_msg(r: &tokio_postgres::Row, at: usize) -> rebuild::WireMsg {
+    rebuild::WireMsg { id: r.get(at), from: r.get(at + 1), thread: r.get::<_, Option<String>>(at + 2).unwrap_or_default(), reply_to: r.get(at + 3), body: r.get(at + 4) }
+}
+
+/// The span's pending mail, oldest first.
+async fn inbox(db: &pg::Client, c: &Claim) -> Result<Vec<rebuild::WireMsg>, pg::Error> {
     let rows = db
         .query(
             &format!("SELECT id, from_agent, thread, reply_to, body FROM rt.message \
-                      WHERE to_agent = $1 AND tenant = $2 AND status = 'pending' AND id > $3 AND ($4::int8 IS NULL OR id <= $4) \
-                        AND {} ORDER BY id", in_conv(5)),
-            &[&c.agent, &c.key.tenant, &after, &upto, &c.thread],
+                      WHERE to_agent = $1 AND tenant = $2 AND status = 'pending' AND id BETWEEN $3 AND $4 AND {} ORDER BY id", in_conv(5)),
+            &[&c.agent, &c.key.tenant, &c.lo, &c.hi, &c.thread],
         )
         .await?;
-    Ok(rows
-        .iter()
-        .map(|r| rebuild::WireMsg { id: r.get(0), from: r.get(1), thread: r.get::<_, Option<String>>(2).unwrap_or_default(), reply_to: r.get(3), body: r.get(4) })
-        .collect())
+    Ok(rows.iter().map(|r| wire_msg(r, 0)).collect())
+}
+
+/// Mid-turn mail, from the tick and its connection (one query, only while some turn here takes it): each running
+/// steering turn is handed its conversation's pending mail past what it was already handed. The turn puts it in.
+async fn hand_mid_turn(db: &pg::Client, pool: &Pool) -> Result<(), pg::Error> {
+    let ids: Vec<i64> = pool.steers.lock().unwrap().keys().copied().collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let rows = db
+        .query(
+            "SELECT t.id, m.id, m.from_agent, m.thread, m.reply_to, m.body FROM rt.turn t \
+             JOIN rt.message m ON m.tenant = t.tenant AND m.to_agent = t.agent AND m.status = 'pending' AND m.id > t.to_msg_id \
+                              AND (t.thread IS NULL OR coalesce(m.thread, '') = t.thread) \
+             WHERE t.id = ANY($1) AND t.ended_at IS NULL ORDER BY t.id, m.id",
+            &[&ids],
+        )
+        .await?;
+    let mut batches: HashMap<i64, Vec<rebuild::WireMsg>> = HashMap::new();
+    for r in &rows {
+        batches.entry(r.get(0)).or_default().push(wire_msg(r, 1));
+    }
+    let mut steers = pool.steers.lock().unwrap();
+    for (turn, msgs) in batches {
+        if let Some((handed, tx)) = steers.get_mut(&turn) {
+            let fresh: Vec<_> = msgs.into_iter().filter(|m| m.id > *handed).collect();
+            if let Some(top) = fresh.last().map(|m| m.id) {
+                if tx.send(fresh).is_ok() {
+                    *handed = top;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync::atomic::AtomicBool>) -> Result<TurnOk, (&'static str, String)> {
     let db = pg::connect(&cfg.dsn).await.map_err(|e| ("infra", format!("db: {e}")))?;
-    let msgs = inbox(&db, c, c.lo - 1, Some(c.hi)).await.map_err(|e| ("infra", format!("read inbox: {e}")))?;
+    let msgs = inbox(&db, c).await.map_err(|e| ("infra", format!("read inbox: {e}")))?;
     // what earlier attempts on an overlapping span of this conversation already sent (review P2/Q1): the wire is the
     // record, the model is told
     let prior = db
@@ -574,30 +612,14 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync:
         })
     };
     in_flight.store(true, Ordering::Release);
-    // mid-turn mail: a harness that takes a follow-up into a running turn gets this conversation's new mail as it lands;
-    // the turn's span grows to cover it (to_msg_id), so it is delivered with this turn and never claimed again
-    let mut steer = proc_.client.steering.then(|| {
-        let (proc_, sid, dsn, c, raw) = (proc_.clone(), sid.clone(), cfg.dsn.clone(), c.clone(), pool.raw(&c.key.harness));
-        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let d = done.clone();
-        Steer(done, Some(tokio::spawn(async move {
-            let Ok(db) = pg::connect(&dsn).await else { return };
-            let mut hi = c.hi;
-            while !d.load(Ordering::Acquire) {
-                tokio::time::sleep(STEER_POLL).await;
-                let Ok(new) = inbox(&db, &c, hi, None).await else { continue };
-                let Some(top) = new.last().map(|m| m.id) else { continue };
-                let text = if raw { rebuild::raw(&new) } else { rebuild::prompt(&c.agent, "", None, &[], &new, false) };
-                match proc_.client.steer(&sid, &text).await.as_deref() {
-                    Ok("injected") => {
-                        let _ = db.execute("UPDATE rt.turn SET to_msg_id = $2 WHERE id = $1 AND ended_at IS NULL", &[&c.turn_id, &top]).await;
-                        eprintln!("turn {}: {}: messages {}..{top} put into the running turn", c.turn_id, c.agent, hi + 1);
-                        hi = top;
-                    }
-                    _ => return,   // the turn is ending (or the harness refused): the mail waits for the next turn
-                }
-            }
-        })))
+    // mid-turn mail: a harness that takes a follow-up into a running turn is registered for it; the dispatcher's tick
+    // hands it this conversation's new mail (hand_mid_turn), the select below puts it in, and the span grows to cover it
+    // (to_msg_id), so it is delivered with this turn and never claimed again
+    let (steer_tx, mut steer_rx) = mpsc::unbounded_channel::<Vec<rebuild::WireMsg>>();
+    let mut steering = proc_.client.steering;
+    let registered = steering.then(|| {
+        pool.steers.lock().unwrap().insert(c.turn_id, (c.hi, steer_tx));
+        Steering(pool.clone(), c.turn_id)
     });
     // the collector: every ACP update, as it arrives, becomes a beat, a step row (written through, guarded by the
     // live lease) and, for usage, the spent counter. It ends when the prompt's sink is dropped.
@@ -607,9 +629,17 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync:
     let prompt = proc_.client.prompt(&sid_p, &text, sink);
     tokio::pin!(prompt);
     let backstop = c.max_turn + cfg.lease;
-    let res = tokio::select! {
-        r = tokio::time::timeout(backstop, &mut prompt) => r,
-        why = fence_rx => {
+    let deadline = tokio::time::sleep(backstop);
+    tokio::pin!(deadline);
+    let mut fence_rx = fence_rx;
+    let res = loop { tokio::select! {
+        r = &mut prompt => break Some(r),
+        _ = &mut deadline => break None,
+        got = steer_rx.recv(), if steering => match got {
+            Some(new) => steering = put_in(&db, &proc_.client, &sid, c, pool.raw(&c.key.harness), new).await,
+            None => steering = false,
+        },
+        why = &mut fence_rx => {
             // cancel, then wait for the harness to answer the prompt (ACP: stopReason cancelled); past the grace, kill it
             let _ = proc_.client.notify("session/cancel", json!({"sessionId": sid})).await;
             let acked = tokio::time::timeout(cfg.cancel_grace, &mut prompt).await.is_ok();
@@ -625,16 +655,13 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync:
             let reason = match why { "budget" => "budget", "stopped" => "stopped", _ => "expired" };
             return Err((reason, format!("{why}; cancel {}", if acked { "acknowledged" } else { "not acknowledged: harness killed" })));
         }
-    };
-    // the steer loop is done before the turn closes: an answer it is still waiting for comes before the prompt's own
-    if let Some(s) = steer.as_mut() {
-        s.finish().await;
-    }
+    } };
+    drop(registered);   // the prompt is over: nothing more is handed to it; what was handed and not put in stays pending
     in_flight.store(false, Ordering::Release);
     *used.lock().unwrap() = std::time::Instant::now();
     hb.abort();
     match res {
-        Ok(Ok((stop, usage))) => {
+        Some(Ok((stop, usage))) => {
             // the sink was dropped when the prompt returned; the collector flushes and reports what it saw
             let (streamed, steps) = match tokio::time::timeout(Duration::from_secs(5), collector).await {
                 Ok(Ok(r)) => r,
@@ -643,11 +670,11 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync:
             primed.store(true, Ordering::Release);
             Ok((stop, usage.or(streamed), sid, steps))
         }
-        Ok(Err(e)) => {
+        Some(Err(e)) => {
             collector.abort();
             Err(("infra", e))
         }
-        Err(_) => {
+        None => {
             let _ = proc_.client.notify("session/cancel", json!({"sessionId": sid})).await;
             let acked = tokio::time::timeout(cfg.cancel_grace, &mut prompt).await.is_ok();
             if !acked {

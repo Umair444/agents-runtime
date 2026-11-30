@@ -6,8 +6,9 @@ spec's session_meta, `{thread}` templated by the runtime), as an agent_message_c
 (default 0), one tool_call step every half second. Sessions run at once (a thread each), as a real harness's do.
 _session/steering (claude-agent-acp 0.113's contract, advertised in initialize's _meta.steering.supported): into a
 running prompt it is `injected`, and the prompt says `steered: <tags>`; an idle session answers `promptRequired`.
-session/cancel ends the session's prompt `cancelled`."""
+session/cancel ends the session's prompt `cancelled`. STUB_STEERING=0 in its env: a harness without steering."""
 import json
+import os
 import re
 import sys
 import threading
@@ -63,8 +64,9 @@ for line in sys.stdin:
         continue
     method, params, rid = msg.get("method"), msg.get("params") or {}, msg.get("id")
     if method == "initialize":
+        steer = os.environ.get("STUB_STEERING", "1") != "0"
         write({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": False},
-                                                         "_meta": {"steering": {"supported": True}}}})
+                                                         "_meta": {"steering": {"supported": steer}}}})
     elif method == "session/new":
         sid = uuid.uuid4().hex
         conv[sid] = str((params.get("_meta") or {}).get("conv", ""))

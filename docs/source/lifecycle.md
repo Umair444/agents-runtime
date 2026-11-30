@@ -101,7 +101,8 @@ session's env, so the harness's own hooks know which thread their work belongs t
 
 Mail that arrives for a conversation whose turn is running is put into that turn when the harness takes a follow-up
 mid-turn (it advertises `_meta.steering.supported`, as claude-agent-acp does, and serves `_session/steering`). The
-turn looks once a second; the harness answers `injected`, and the turn's `to_msg_id` grows to cover the mail, which is
+dispatcher's tick (its own connection, one query while such turns run) hands each running turn its conversation's new
+mail; the turn puts it in, the harness answers `injected`, and the turn's `to_msg_id` grows to cover the mail, which is
 then delivered when the turn closes, exactly once. A harness without steering, or a turn already ending, leaves the
 mail for the next turn.
 

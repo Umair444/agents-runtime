@@ -19,7 +19,7 @@
 # and any runtime setting `arun help run` lists (recorded in arun.env by `arun init`).
 set -euo pipefail
 
-ARUN_VERSION=1.6.1                      # kept equal to Cargo.toml's (tests/cli.rs checks)
+ARUN_VERSION=1.7.0                      # kept equal to Cargo.toml's (tests/cli.rs checks)
 ARUN_REPO=${ARUN_REPO:-https://github.com/Umair444/agents-runtime}
 ARUN_REF=${ARUN_REF:-v$ARUN_VERSION}
 ARUN_HOME=${ARUN_HOME:-$HOME/.arun}

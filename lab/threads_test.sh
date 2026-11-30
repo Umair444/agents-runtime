@@ -5,6 +5,7 @@
 #   P3 an agent runs at most `threads` conversations at once (threads=2, three threads asking)
 #   P4 an agent without `threads` is one conversation, as before 1.7: never two turns at once
 #   P5 a session is told its conversation: session_meta's {thread} is the turn's thread (what a harness's hooks read)
+#   P6 steering costs no connections: 20 live steering turns hold exactly as many as 20 live turns without steering
 # Each arm waits on a condition with a deadline that names itself.
 set -u
 cd "$(dirname "$0")/.."
@@ -14,11 +15,12 @@ q() { psql "$ARUN_DSN" -Atqc "$1"; }
 fails=0; ok() { echo "  ok   $1"; }; bad() { echo "  FAIL $1"; fails=$((fails+1)); }
 until_() { local t0=$(date +%s); until eval "$1"; do [ $(( $(date +%s)-t0 )) -ge "$2" ] && { echo "  (deadline $2 s passed waiting for: $3)"; return 1; }; sleep 0.2; done; }
 $BIN migrate >/dev/null
-printf '{"stub": {"argv": ["python3", "%s/lab/acp_stub.py"], "session_meta": {"conv": "{thread}"}}}\n' "$PWD" > lab/log/threads-harnesses.json
-AGENTS="'pair','capped','solo'"
+printf '{"stub": {"argv": ["python3", "%s/lab/acp_stub.py"], "session_meta": {"conv": "{thread}"}},
+        "stub-plain": {"argv": ["python3", "%s/lab/acp_stub.py"], "env": {"STUB_STEERING": "0"}}}\n' "$PWD" "$PWD" > lab/log/threads-harnesses.json
+AGENTS="'pair','capped','solo','fan','fanplain'"
 R=$RANDOM$RANDOM   # this run's tags: a conversation's history replays earlier runs' messages on its thread
 q "UPDATE rt.message SET status='delivered', delivered_at=now() WHERE tenant='default' AND to_agent IN ($AGENTS) AND status='pending'" >/dev/null
-(ARUN_HOME=lab ARUN_HARNESSES=lab/log/threads-harnesses.json ARUN_HUB=$HUB ARUN_SLOTS=8 ARUN_POLL_MS=100 setsid nohup $BIN run >> $LOG 2>&1 &)
+(ARUN_HOME=lab ARUN_HARNESSES=lab/log/threads-harnesses.json ARUN_HUB=$HUB ARUN_SLOTS=24 ARUN_POLL_MS=100 setsid nohup $BIN run >> $LOG 2>&1 &)
 until_ "grep -q 'dispatch: owner' $LOG" 10 "the runtime" || { tail -3 $LOG; exit 1; }
 RPID=$(grep -m1 -o 'owner [^,]*' $LOG | cut -d' ' -f2 | rev | cut -d- -f2 | rev); trap 'kill $RPID 2>/dev/null' EXIT
 TOK=$($BIN client default lab-client 2>/dev/null)
@@ -77,5 +79,18 @@ done
 [ "$MAX" -le 1 ] && [ "$(q "select count(*) from rt.message where id in ($S1,$S2) and status='delivered'")" = 2 ] \
   && [ -z "$(q "select 1 from rt.turn where agent='solo' and thread is not null and to_msg_id >= $S1")" ] \
   && ok "P4 never two at once (max $MAX), both delivered, its turns name no thread" || bad "P4 one conversation (max $MAX)"
+echo "=== P6 connections: 20 live turns with steering vs 20 without"
+conns() { q "select count(*) - 1 from pg_stat_activity where datname = current_database()"; }
+fan() {   # $1 agent, $2 harness: 20 threads at once; prints the connections held while all 20 are live
+  tool agent "{\"name\":\"$1\",\"charter\":\"lab\",\"harness\":\"$2\",\"model\":\"stub\",\"threads\":20,\"stop\":false}" >/dev/null
+  local first=""; for i in $(seq 1 20); do m=$(send $1 "tf-$i" "tag=F$i$R sleep=8"); first=${first:-$m}; done
+  until_ "[ \"\$(q \"select count(*) from rt.turn t where agent='$1' and ended_at is null and exists (select 1 from rt.step s where s.turn_id=t.id and s.kind='tool')\")\" = 20 ]" 30 "20 live turns of $1" >&2
+  sleep 1; local c=$(conns)
+  until_ "[ \"\$(q \"select count(*) from rt.turn where agent='$1' and ended_at is not null and to_msg_id >= $first\")\" = 20 ]" 40 "$1's 20 turns to end" >&2
+  echo "$c"
+}
+BASE=$(conns); WITH=$(fan fan stub); PLAIN=$(fan fanplain stub-plain)
+echo "  connections: idle $BASE, 20 steering turns $WITH, 20 turns without steering $PLAIN"
+[ -n "$WITH" ] && [ "$WITH" = "$PLAIN" ] && ok "P6 steering holds no connection of its own ($WITH = $PLAIN)" || bad "P6 connections (steering $WITH, plain $PLAIN)"
 echo "$([ $fails = 0 ] && echo PASS || echo FAIL): threads ($fails failing)"
 exit $fails

@@ -134,7 +134,8 @@ fn default_harnesses() -> serde_json::Value {
             "model_via": "option",
             "login": "anthropic",
             "kind": "anthropic",
-            "gateway": {"ANTHROPIC_BASE_URL": "{url}", "ANTHROPIC_API_KEY": "{token}"}
+            "gateway": {"ANTHROPIC_BASE_URL": "{url}", "ANTHROPIC_API_KEY": "{token}"},
+            "session_meta": {"claudeCode": {"options": {"env": {"ARUN_THREAD": "{thread}"}}}}
         },
         "claude-resident": {
             "_note": "a long-lived Claude Code with full control of its workspace: bypassPermissions, and no AskUserQuestion (no one is there to answer); a client that wants permission prompts defines its own harness. It resumes its session across restarts, takes its charter from the workspace's CLAUDE.md and its tools from {workspace}/.mcp.json (not the hub), and gets its mail as the bodies alone, for a client whose messages carry their own envelope.",
@@ -147,7 +148,7 @@ fn default_harnesses() -> serde_json::Value {
             "hub": false,
             "framing": "raw",
             "session_meta": {"claudeCode": {"options": {"strictMcpConfig": true, "extraArgs": {"mcp-config": "{workspace}/.mcp.json"},
-                "disallowedTools": ["AskUserQuestion"], "permissionMode": "bypassPermissions"}}}
+                "disallowedTools": ["AskUserQuestion"], "permissionMode": "bypassPermissions", "env": {"ARUN_THREAD": "{thread}"}}}}
         }
     })
 }
@@ -166,6 +167,10 @@ mod tests {
         let specs: std::collections::HashMap<String, arun::pool::HarnessSpec> = serde_json::from_value(default_harnesses()).unwrap();
         assert!(specs["claude"].gateway.contains_key("ANTHROPIC_API_KEY"));
         assert!(specs["claude-resident"].resume && !specs["claude-resident"].hub);
+        // each conversation's session names its thread in Claude Code's env, where the harness's hooks read it (1.7)
+        for h in ["claude", "claude-resident"] {
+            assert_eq!(specs[h].session_meta.as_ref().unwrap()["claudeCode"]["options"]["env"]["ARUN_THREAD"], "{thread}");
+        }
     }
 
     #[test]
