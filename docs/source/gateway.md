@@ -301,6 +301,8 @@ A provider that breaks a stream after answering began cannot be fallen back from
 the call is noted `midstream`, the turn ends `infra` (never an attempt), and after three broken streams on one turn
 the gateway forwards none of its calls.
 
-`rt://credentials` lists your credentials and the shared ones: name, kind, host, chain, daily cap. Never a secret.
+`rt://credentials` lists your credentials and the shared ones: name, kind, host, chain, daily cap, and `mine`. Never a
+secret. `credential(name, retire=true)` (1.5.1) deletes one of yours: an agent naming it is refused at its next call,
+its processes' gateway tokens are revoked, and a chain that names it skips it.
 `rt://harnesses` lists the runtime's harnesses with the credential kind each speaks and the vendor login it can run
 on without one, so a client offers only pairs that run.

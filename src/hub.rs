@@ -254,10 +254,11 @@ pub fn tools_for(p: &Principal) -> Vec<Value> {
             json!({
                 "name": "credential",
                 "description": "Store a model provider key for your tenant, write-only: it is never readable again, through any tool or resource. Agents whose `credential` names it call the model through the runtime's gateway; the key never enters a harness process. base_url = the provider's root (https://api.openai.com, https://openrouter.ai/api, https://api.anthropic.com). kind = its wire: 'openai' (OpenAI-compatible, the default) or 'anthropic' (the Messages API). daily_token_cap = input+output tokens per UTC day. fallback = your other credentials of the same kind, tried in order when this provider refuses before answering (401/402/403/429/5xx). model_map = this provider's id for a model where it differs ({\"gpt-5.4-mini\": \"openai/gpt-5.4-mini\"}). A repeat replaces the key.",
-                "inputSchema": {"type": "object", "required": ["name", "base_url", "secret"], "properties": {
+                "inputSchema": {"type": "object", "required": ["name"], "properties": {
                     "name": {"type": "string"}, "base_url": {"type": "string"}, "secret": {"type": "string"}, "daily_token_cap": {"type": "integer"},
                     "kind": {"type": "string", "enum": ["openai", "anthropic"]}, "fallback": {"type": "array", "items": {"type": "string"}},
-                    "model_map": {"type": "object", "additionalProperties": {"type": "string"}}}}}),
+                    "model_map": {"type": "object", "additionalProperties": {"type": "string"}},
+                    "retire": {"type": "boolean", "description": "true deletes your credential of this name (base_url and secret are then not needed)"}}}}),
             json!({
                 "name": "agent",
                 "description": "Create or update an agent in your tenant (the charter is who it is; harness and model are its body). servers = your own MCP servers for it: [{name, url, headers}]. retire = true removes it; its pending mail becomes yours to receive. keep = how long its harness session stays alive: 'turn' (torn down after every turn), '<seconds>' (warm that long after its last turn), 'forever' (started now, never reaped, restarted if it dies), 'auto' (the runtime decides from host load), 'default' (the runtime's window). stop = true kills it now and keeps it down (its live turn ends 'stopped', its mail waits, nothing is lost); stop = false brings it back.",
@@ -757,6 +758,20 @@ async fn agent_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Value, a
 /// A client's provider key: stored for the gateway, never read back. Owned by the client that stored it.
 async fn credential_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Value, allow_private: bool) -> Result<Value, String> {
     let name = arg_str(a, "name").ok_or("name is required")?;
+    // retire (1.5.1): the client's own key is deleted; an agent naming it is refused at its next call, a chain skips it
+    if a.get("retire").and_then(Value::as_bool) == Some(true) {
+        let n = db
+            .execute("DELETE FROM rt.credential WHERE tenant = $1 AND name = $2 AND client = $3", &[&tenant, &name, &client])
+            .await
+            .map_err(|e| e.to_string())?;
+        if n == 0 {
+            return Err(format!("credential {name}: not yours, or no such credential"));
+        }
+        db.execute("UPDATE rt.gateway_token SET revoked_at = now() WHERE tenant = $1 AND credential = $2 AND revoked_at IS NULL", &[&tenant, &name])
+            .await
+            .map_err(|e| e.to_string())?;
+        return Ok(json!({"name": name, "retired": true}));
+    }
     let base = arg_str(a, "base_url").ok_or("base_url is required")?;
     let secret = arg_str(a, "secret").ok_or("secret is required")?;
     // the same host rule as servers (review G5): the gateway would read an internal service's answers back to the agent
@@ -881,14 +896,14 @@ async fn read_resource(db: &pg::Client, tenant: &str, client: &str, uri: &str) -
         // names and shape only: a secret is never readable again (the credential tool's promise)
         let rows = db
             .query(
-                "SELECT name, kind, base_url, fallback, daily_token_cap, shared FROM rt.credential WHERE tenant = $1 AND (client = $2 OR shared) ORDER BY name",
+                "SELECT name, kind, base_url, fallback, daily_token_cap, shared, client IS NOT DISTINCT FROM $2 FROM rt.credential WHERE tenant = $1 AND (client = $2 OR shared) ORDER BY name",
                 &[&tenant, &client],
             )
             .await
             .map_err(e)?;
         return Ok(Some(Value::Array(
             rows.iter()
-                .map(|r| json!({"name": r.get::<_, String>(0), "kind": r.get::<_, String>(1), "host": url_host(&r.get::<_, String>(2)), "fallback": r.get::<_, Vec<String>>(3), "daily_token_cap": r.get::<_, Option<i64>>(4), "shared": r.get::<_, bool>(5)}))
+                .map(|r| json!({"name": r.get::<_, String>(0), "kind": r.get::<_, String>(1), "host": url_host(&r.get::<_, String>(2)), "fallback": r.get::<_, Vec<String>>(3), "daily_token_cap": r.get::<_, Option<i64>>(4), "shared": r.get::<_, bool>(5), "mine": r.get::<_, bool>(6)}))
                 .collect(),
         )));
     }
