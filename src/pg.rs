@@ -32,6 +32,7 @@ pub async fn listen(dsn: &str, channel: &str) -> Result<tokio::sync::mpsc::Unbou
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     let mut stream = futures_util::stream::poll_fn(move |cx| conn.poll_message(cx));
     let fwd = tx.clone();
+    let (ended, gone) = tokio::sync::oneshot::channel::<()>();
     tokio::spawn(async move {
         while let Some(Ok(m)) = stream.next().await {
             if let tokio_postgres::AsyncMessage::Notification(n) = m {
@@ -40,11 +41,16 @@ pub async fn listen(dsn: &str, channel: &str) -> Result<tokio::sync::mpsc::Unbou
                 }
             }
         }
+        drop(ended); // the connection is over: the keeper lets go too, so the receiver sees the end (review pass 24, Y1)
     });
     client.batch_execute(&format!("LISTEN {channel}")).await?;
-    // the client handle keeps the connection open; it is dropped when the receiver is
+    // the client handle keeps the connection open; it is dropped when the receiver is, or when the connection ends.
+    // Holding `tx` here only until one of those: a keeper that outlived the connection kept the receiver open forever.
     tokio::spawn(async move {
-        tx.closed().await;
+        tokio::select! {
+            _ = tx.closed() => {}
+            _ = gone => {}
+        }
         drop(client);
     });
     Ok(rx)

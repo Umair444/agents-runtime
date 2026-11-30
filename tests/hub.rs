@@ -5,7 +5,7 @@
 use arun::{hub, pg};
 use serde_json::{json, Value};
 use std::sync::Arc;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 
 struct Mcp {
     addr: String,
@@ -387,8 +387,28 @@ async fn the_client_contract() {
     assert_eq!(updated(&mut live).await, Some(format!("rt://turn/{turn}")), "a step written rings the agent's watchers with the turn");
     db.execute("UPDATE rt.step SET content = 'Writing.' WHERE turn_id = $1 AND seq = 3", &[&turn]).await.unwrap();
     assert_eq!(updated(&mut live).await, Some(format!("rt://turn/{turn}")), "a step grown rings again");
+    // the doorbell outlives its LISTEN connection (review pass 24, Y1): killed, the hub listens again and rings
+    let killed: i64 = db
+        .query_one("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = current_database() AND query = 'LISTEN rt_turn' AND pid <> pg_backend_pid()", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert!(killed >= 1, "the precondition: the hub's LISTEN backend was found and ended");
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut heard = None;
+    let mut n = 0;
+    while heard.is_none() && tokio::time::Instant::now() < deadline {
+        n += 1;
+        db.execute("UPDATE rt.step SET content = $2 WHERE turn_id = $1 AND seq = 3", &[&turn, &format!("Writing {n}")]).await.unwrap();
+        if let Ok(Ok(Some(line))) = tokio::time::timeout(std::time::Duration::from_millis(500), live.next_line()).await {
+            heard = line.strip_prefix("data: ").map(str::to_string);
+        }
+    }
+    let uri = heard.map(|d| serde_json::from_str::<Value>(&d).unwrap()["params"]["uri"].as_str().unwrap_or("").to_string());
+    assert!(matches!(uri.as_deref(), Some(u) if u == format!("rt://turn/{turn}") || u == "rt://agent/bot/turns"), "rung again after the LISTEN died: {uri:?}");
+    while let Ok(Ok(Some(_))) = tokio::time::timeout(std::time::Duration::from_millis(300), live.next_line()).await {} // drain the re-ring
     let t = m.read(&tok_a, &format!("rt://turn/{turn}?after=3")).await.unwrap();
-    assert_eq!((t["steps"].as_array().unwrap().len(), t["steps"][0]["content"].as_str()), (1, Some("Writing.")), "after = from that seq on");
+    assert_eq!((t["steps"].as_array().unwrap().len(), t["steps"][0]["seq"].as_i64()), (1, Some(3)), "after = from that seq on");
     assert!(t["thread"].is_string());
     let (st, mut other) = m.listen(&other_tenant_tok, &sx).await;
     assert_eq!(st, 200);

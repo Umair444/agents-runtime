@@ -25,6 +25,8 @@ const TURN_CHANNEL: &str = "rt_turn";
 /// A session with no open stream is forgotten after this long unused (its subscriptions with it).
 const SESSION_IDLE: Duration = Duration::from_secs(3600);
 const SESSION_SUBS: usize = 1000;
+/// Sessions one client may hold; past it, its longest-unused session without a stream is forgotten (review pass 24, 2).
+const CLIENT_SESSIONS: usize = 64;
 
 /// One MCP session's subscriptions, held by the hub that issued the session id. A turn-changed doorbell queues the
 /// turn's URI in `pending` (a set: a busy turn is one notification per read, never a backlog) and wakes the stream.
@@ -103,6 +105,15 @@ impl Hub {
     fn session<R>(&self, sid: &str, tenant: &str, client: &str, f: impl FnOnce(&mut Session) -> R) -> Result<R, String> {
         let mut all = self.sessions.lock().unwrap();
         all.retain(|_, s| s.streams > 0 || s.seen.elapsed() < SESSION_IDLE);
+        if !all.contains_key(sid) {
+            let mine: Vec<(&String, &Session)> = all.iter().filter(|(_, s)| s.tenant == tenant && s.client == client).collect();
+            if mine.len() >= CLIENT_SESSIONS {
+                let Some(old) = mine.iter().filter(|(_, s)| s.streams == 0).min_by_key(|(_, s)| s.seen).map(|(k, _)| (*k).clone()) else {
+                    return Err(format!("this client already holds {CLIENT_SESSIONS} sessions with open streams"));
+                };
+                all.remove(&old);
+            }
+        }
         let s = all.entry(sid.to_string()).or_insert_with(|| Session {
             tenant: tenant.into(),
             client: client.into(),
