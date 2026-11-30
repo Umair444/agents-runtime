@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A model-free ACP harness for the dispatcher's own tests (lab/threads_test.sh): stdlib only, zero spend.
 
-session/prompt: echoes the `tag=<x>` words of the prompt as an agent_message_chunk, then works for `sleep=<s>` seconds
+session/prompt: echoes the `tag=<x>` words of the prompt, and the `conv` its session/new `_meta` named (a harness
+spec's session_meta, `{thread}` templated by the runtime), as an agent_message_chunk, then works for `sleep=<s>` seconds
 (default 0), one tool_call step every half second. Sessions run at once (a thread each), as a real harness's do.
 _session/steering (claude-agent-acp 0.113's contract, advertised in initialize's _meta.steering.supported): into a
 running prompt it is `injected`, and the prompt says `steered: <tags>`; an idle session answers `promptRequired`.
@@ -16,6 +17,7 @@ import uuid
 out = threading.Lock()
 lk = threading.Lock()   # a follow-up and a prompt's end never interleave: one taken is one answered
 live = {}   # session id -> {"steered": [texts], "cancel": bool}
+conv = {}   # session id -> the conversation its session/new _meta named
 
 
 def write(msg):
@@ -38,7 +40,7 @@ def tags(text):
 
 def prompt(rid, sid, text):
     st = live[sid] = {"steered": [], "cancel": False}
-    update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"tags: {tags(text)}"}})
+    update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"tags: {tags(text)} conv={conv.get(sid, '')}"}})
     m = re.search(r"sleep=(\d+(?:\.\d+)?)", text)
     end, n = time.time() + (float(m.group(1)) if m else 0), 0
     while time.time() < end and not st["cancel"]:
@@ -64,7 +66,9 @@ for line in sys.stdin:
         write({"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": False},
                                                          "_meta": {"steering": {"supported": True}}}})
     elif method == "session/new":
-        write({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": uuid.uuid4().hex}})
+        sid = uuid.uuid4().hex
+        conv[sid] = str((params.get("_meta") or {}).get("conv", ""))
+        write({"jsonrpc": "2.0", "id": rid, "result": {"sessionId": sid}})
     elif method == "session/prompt":
         threading.Thread(target=prompt, args=(rid, params["sessionId"], text_of(params)), daemon=True).start()
     elif method == "_session/steering":

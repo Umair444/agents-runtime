@@ -43,7 +43,7 @@ pub struct HarnessSpec {
     #[serde(default)]
     pub gateway_files: HashMap<String, String>,
     /// ACP `_meta` sent with every session/new and session/load of this harness, its strings templated with
-    /// `{workspace}`, `{agent}` and `{model}`. For harness options ACP has no field for (claude-agent-acp reads
+    /// `{workspace}`, `{agent}`, `{model}` and `{thread}` (the conversation's thread; "" for an agent's one conversation). For harness options ACP has no field for (claude-agent-acp reads
     /// `_meta.claudeCode.options`: strictMcpConfig, an mcp-config file, disallowedTools, permissionMode).
     #[serde(default)]
     pub session_meta: Option<Value>,
@@ -66,12 +66,12 @@ pub struct HarnessSpec {
 /// The error a failed resume starts with: the dispatcher ends that turn `held`.
 pub const RESUME_FAILED: &str = "resume failed";
 
-/// `{workspace}`, `{agent}`, `{model}` in every string of a template.
-fn fill(v: &Value, workspace: &str, agent: &str, model: &str) -> Value {
+/// `{workspace}`, `{agent}`, `{model}`, `{thread}` in every string of a template.
+fn fill(v: &Value, workspace: &str, agent: &str, model: &str, thread: &str) -> Value {
     match v {
-        Value::String(s) => Value::String(s.replace("{workspace}", workspace).replace("{agent}", agent).replace("{model}", model)),
-        Value::Array(a) => Value::Array(a.iter().map(|x| fill(x, workspace, agent, model)).collect()),
-        Value::Object(o) => Value::Object(o.iter().map(|(k, x)| (k.clone(), fill(x, workspace, agent, model))).collect()),
+        Value::String(s) => Value::String(s.replace("{workspace}", workspace).replace("{agent}", agent).replace("{model}", model).replace("{thread}", thread)),
+        Value::Array(a) => Value::Array(a.iter().map(|x| fill(x, workspace, agent, model, thread)).collect()),
+        Value::Object(o) => Value::Object(o.iter().map(|(k, x)| (k.clone(), fill(x, workspace, agent, model, thread))).collect()),
         other => other.clone(),
     }
 }
@@ -303,7 +303,8 @@ impl Pool {
         on_create().await?;
         let spec = &self.specs[&key.harness];
         let mcp = if spec.hub { mcp_servers(&self.hub_url, token, servers) } else { client_servers(servers) };
-        let meta = spec.session_meta.as_ref().map(|m| fill(m, workspace, agent, &key.model));
+        // a client can tell a session which conversation it is ({thread}: e.g. into the harness's env, where its hooks read it)
+        let meta = spec.session_meta.as_ref().map(|m| fill(m, workspace, agent, &key.model, thread.unwrap_or("")));
         // resume: the stored session, if the harness can load it; a load that fails opens a new session instead
         if let (true, Some(old), true) = (spec.resume, expected, p.client.caps.get("loadSession").and_then(Value::as_bool).unwrap_or(false)) {
             match p.client.load_session(old, workspace, mcp.clone(), meta.as_ref()).await {
@@ -453,6 +454,15 @@ pub fn mcp_servers(hub_url: &str, token: &str, servers: Option<&Value>) -> Value
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_meta_names_its_conversation() {
+        let m = json!({"claudeCode": {"options": {"env": {"CONV": "{thread}", "WHO": "{agent}"}}}});
+        assert_eq!(fill(&m, "/w", "a", "m", "wa:1")["claudeCode"]["options"]["env"], json!({"CONV": "wa:1", "WHO": "a"}));
+        assert_eq!(fill(&m, "/w", "a", "m", "")["claudeCode"]["options"]["env"]["CONV"], "");
+        assert_eq!(slot("a", None), "a");
+        assert_eq!(unslot(&slot("a", Some("t:1"))), ("a", Some("t:1")));
+    }
 
     #[test]
     fn hub_first_then_client_servers_with_acp_headers() {

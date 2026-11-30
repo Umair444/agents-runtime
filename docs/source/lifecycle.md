@@ -95,7 +95,9 @@ thread)`, thread-less mail being one more conversation, and skips a conversation
 agent already at `n`. `rt.turn.thread` names the conversation, so every step of a turn belongs to exactly one thread.
 A fresh session's history is its own thread's only. Charter, memory and workspace are shared. Without `threads` (or
 `threads = 1`) an agent is one conversation for all its mail, as before 1.7, and only such an agent is warmed by
-`keep = forever`; an agent that runs its threads apart opens each conversation's session on its first turn.
+`keep = forever`; an agent that runs its threads apart opens each conversation's session on its first turn. A harness
+spec's `session_meta` may name the conversation with `{thread}` ("" for an agent's one conversation), e.g. into the
+session's env, so the harness's own hooks know which thread their work belongs to.
 
 Mail that arrives for a conversation whose turn is running is put into that turn when the harness takes a follow-up
 mid-turn (it advertises `_meta.steering.supported`, as claude-agent-acp does, and serves `_session/steering`). The

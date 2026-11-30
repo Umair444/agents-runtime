@@ -4,6 +4,7 @@
 #   P2 mail for a thread whose turn is running is put INTO that turn (steering): delivered with it, exactly once
 #   P3 an agent runs at most `threads` conversations at once (threads=2, three threads asking)
 #   P4 an agent without `threads` is one conversation, as before 1.7: never two turns at once
+#   P5 a session is told its conversation: session_meta's {thread} is the turn's thread (what a harness's hooks read)
 # Each arm waits on a condition with a deadline that names itself.
 set -u
 cd "$(dirname "$0")/.."
@@ -13,7 +14,7 @@ q() { psql "$ARUN_DSN" -Atqc "$1"; }
 fails=0; ok() { echo "  ok   $1"; }; bad() { echo "  FAIL $1"; fails=$((fails+1)); }
 until_() { local t0=$(date +%s); until eval "$1"; do [ $(( $(date +%s)-t0 )) -ge "$2" ] && { echo "  (deadline $2 s passed waiting for: $3)"; return 1; }; sleep 0.2; done; }
 $BIN migrate >/dev/null
-printf '{"stub": {"argv": ["python3", "%s/lab/acp_stub.py"]}}\n' "$PWD" > lab/log/threads-harnesses.json
+printf '{"stub": {"argv": ["python3", "%s/lab/acp_stub.py"], "session_meta": {"conv": "{thread}"}}}\n' "$PWD" > lab/log/threads-harnesses.json
 AGENTS="'pair','capped','solo'"
 R=$RANDOM$RANDOM   # this run's tags: a conversation's history replays earlier runs' messages on its thread
 q "UPDATE rt.message SET status='delivered', delivered_at=now() WHERE tenant='default' AND to_agent IN ($AGENTS) AND status='pending'" >/dev/null
@@ -42,6 +43,7 @@ echo "  turn $TA ($(q "select thread from rt.turn where id=$TA")): $SA;  turn $T
 [ "$TA" != "$TB" ] && [ "$(q "select (a.started_at < b.ended_at and b.started_at < a.ended_at)::int from rt.turn a, rt.turn b where a.id=$TA and b.id=$TB")" = 1 ] \
   && ok "P1 the two turns overlapped in time ($(q "select round(extract(epoch from least(a.ended_at,b.ended_at)-greatest(a.started_at,b.started_at))::numeric,1) from rt.turn a, rt.turn b where a.id=$TA and b.id=$TB")s)" || bad "P1 overlap"
 [ "$(q "select count(*) from rt.message where id in ($A,$B) and status='delivered'")" = 2 ] && ok "P1 both messages delivered" || bad "P1 delivery"
+[[ "$SA" == *"conv=tp-a"* && "$SB" == *"conv=tp-b"* ]] && ok "P5 each session was told its own conversation ({thread} in session_meta)" || bad "P5 session_meta {thread}"
 
 echo "=== P2 mid-turn mail on the same thread"
 C=$(send pair tp-c "tag=C$R sleep=5")
