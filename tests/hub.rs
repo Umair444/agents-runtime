@@ -99,6 +99,10 @@ async fn the_client_contract() {
     assert_eq!(stored, "sk-test-rotated");
     let (_, v) = m.rpc(Some(&tok_a), "resources/list", json!({})).await;
     assert!(!v.to_string().contains("sk-test"), "no resource carries a secret");
+    let creds = m.read(&tok_a, "rt://credentials").await.unwrap();
+    assert_eq!((creds[0]["name"].as_str(), creds[0]["kind"].as_str(), creds[0]["host"].as_str()), (Some("openai"), Some("openai"), Some("api.openai.com")));
+    assert!(!creds.to_string().contains("sk-test"), "the credentials listing carries no secret");
+    assert_eq!(m.read(&tok_b, "rt://credentials").await.unwrap().as_array().unwrap().len(), 0, "another client's key is not listed");
     let (err, _) = m.tool(&tok_a, "credential", json!({"name": "bad", "base_url": "ftp://x", "secret": "s"})).await;
     assert!(err);
     let (err, r) = m.tool(&tok_a, "credential", json!({"name": "loop", "base_url": "http://127.0.0.1:9/", "secret": "s"})).await;
@@ -176,7 +180,8 @@ async fn the_client_contract() {
     // resources list the tenant's agents; templates exist; the other tenant's agent is invisible
     let (_, v) = m.rpc(Some(&tok_a), "resources/list", json!({})).await;
     assert_eq!(v["result"]["resources"][0]["uri"], "rt://agent/bot");
-    assert_eq!(v["result"]["resources"].as_array().unwrap().last().unwrap()["uri"], "rt://harnesses", "the runtime's bodies, listed after the agents");
+    let uris: Vec<&str> = v["result"]["resources"].as_array().unwrap().iter().map(|r| r["uri"].as_str().unwrap()).collect();
+    assert!(uris.ends_with(&["rt://harnesses", "rt://credentials"]), "the runtime's bodies and keys, listed after the agents: {uris:?}");
     let (_, v) = m.rpc(Some(&tok_a), "resources/templates/list", json!({})).await;
     assert_eq!(v["result"]["resourceTemplates"].as_array().unwrap().len(), 3);
     assert!(m.read(&tok_a, "rt://agent/nobody").await.is_err());

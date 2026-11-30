@@ -340,16 +340,16 @@ async fn handle_with(req: &Value, id: &Value, method: &str, token: &str, db: &mu
             Ok(rows) => ok(&id, json!({"resources": rows.iter().map(|r| {
                 let n: String = r.get(0);
                 json!({"uri": format!("rt://agent/{n}"), "name": n, "mimeType": "application/json"})
-            }).chain(std::iter::once(json!({"uri": "rt://harnesses", "name": "harnesses", "mimeType": "application/json"}))).collect::<Vec<_>>()})),
+            }).chain([json!({"uri": "rt://harnesses", "name": "harnesses", "mimeType": "application/json"}), json!({"uri": "rt://credentials", "name": "credentials", "mimeType": "application/json"})]).collect::<Vec<_>>()})),
             Err(e) => rpc_err(&id, -32000, &e.to_string()),
         },
         ("resources/templates/list", Principal::Client { .. }) => ok(&id, json!({"resourceTemplates": [
             {"uriTemplate": "rt://agent/{name}", "name": "an agent: charter, body, servers (header values redacted)", "mimeType": "application/json"},
             {"uriTemplate": "rt://agent/{name}/turns{?before,limit}", "name": "an agent's turns, newest first, paged by id", "mimeType": "application/json"},
             {"uriTemplate": "rt://turn/{id}", "name": "one turn with its steps so far (a live turn shows its progress)", "mimeType": "application/json"}]})),
-        ("resources/read", Principal::Client { tenant, .. }) => {
+        ("resources/read", Principal::Client { tenant, name }) => {
             let uri = p.get("uri").and_then(Value::as_str).unwrap_or("");
-            match read_resource(db, tenant, uri).await {
+            match read_resource(db, tenant, name, uri).await {
                 Ok(Some(v)) => ok(&id, json!({"contents": [{"uri": uri, "mimeType": "application/json", "text": v.to_string()}]})),
                 Ok(None) => rpc_err(&id, -32002, "resource not found"),
                 Err(e) => rpc_err(&id, -32000, &e),
@@ -844,12 +844,27 @@ fn harnesses() -> Value {
     )
 }
 
-/// `rt://harnesses` · `rt://agent/{name}` · `rt://agent/{name}/turns?before=<id>&limit=<n>` · `rt://turn/{id}`; always inside the tenant.
-async fn read_resource(db: &pg::Client, tenant: &str, uri: &str) -> Result<Option<Value>, String> {
+/// `rt://harnesses` · `rt://credentials` (the caller's and the shared, without secrets) · `rt://agent/{name}` · `rt://agent/{name}/turns?before=<id>&limit=<n>` · `rt://turn/{id}`; always inside the tenant.
+async fn read_resource(db: &pg::Client, tenant: &str, client: &str, uri: &str) -> Result<Option<Value>, String> {
     let e = |e: tokio_postgres::Error| e.to_string();
     let Some(path) = uri.strip_prefix("rt://") else { return Ok(None) };
     if path == "harnesses" {
         return Ok(Some(harnesses()));
+    }
+    if path == "credentials" {
+        // names and shape only: a secret is never readable again (the credential tool's promise)
+        let rows = db
+            .query(
+                "SELECT name, kind, base_url, fallback, daily_token_cap, shared FROM rt.credential WHERE tenant = $1 AND (client = $2 OR shared) ORDER BY name",
+                &[&tenant, &client],
+            )
+            .await
+            .map_err(e)?;
+        return Ok(Some(Value::Array(
+            rows.iter()
+                .map(|r| json!({"name": r.get::<_, String>(0), "kind": r.get::<_, String>(1), "host": url_host(&r.get::<_, String>(2)), "fallback": r.get::<_, Vec<String>>(3), "daily_token_cap": r.get::<_, Option<i64>>(4), "shared": r.get::<_, bool>(5)}))
+                .collect(),
+        )));
     }
     let (path, query) = path.split_once('?').map(|(p, q)| (p, Some(q))).unwrap_or((path, None));
     let q = |k: &str| query.and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix(&format!("{k}=")))).and_then(|v| v.parse::<i64>().ok());
