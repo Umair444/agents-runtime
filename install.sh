@@ -122,6 +122,7 @@ else
   pgpass=${PGPASSFILE:-$HOME/.pgpass}
   line="127.0.0.1:$ARUN_PG_PORT:*:arun:$pw"
   if ! grep -qxF "$line" "$pgpass" 2>/dev/null; then
+    rm -f "$pgpass.tmp"              # umask binds only a NEW file: a leftover .tmp would keep its old mode
     (umask 077; { grep -v "^127\.0\.0\.1:$ARUN_PG_PORT:\*:arun:" "$pgpass" 2>/dev/null || true; echo "$line"; } > "$pgpass.tmp")
     mv "$pgpass.tmp" "$pgpass"
   fi
