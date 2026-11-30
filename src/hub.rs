@@ -783,11 +783,12 @@ async fn credential_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Val
     };
     // a chain is this client's own credentials of the same kind (another wire is another request format), never itself
     for f in &fallback {
-        let r = db.query_opt("SELECT kind, client FROM rt.credential WHERE tenant = $1 AND name = $2", &[&tenant, f]).await.map_err(|e| e.to_string())?;
+        let r = db.query_opt("SELECT kind, client, shared FROM rt.credential WHERE tenant = $1 AND name = $2", &[&tenant, f]).await.map_err(|e| e.to_string())?;
         match r {
             _ if f == &name => return Err("a credential cannot fall back to itself".into()),
             None => return Err(format!("fallback {f}: no such credential")),
-            Some(r) if r.get::<_, Option<String>>(1).as_deref() != Some(client) && !r.get::<_, Option<String>>(1).is_none() => return Err(format!("fallback {f} belongs to another client")),
+            // yours, or one the operator shared with every client; never another client's, never an operator's private key
+            Some(r) if r.get::<_, Option<String>>(1).as_deref() != Some(client) && !r.get::<_, bool>(2) => return Err(format!("fallback {f} is not yours and not shared")),
             Some(r) if r.get::<_, String>(0) != kind => return Err(format!("fallback {f} is kind {}, not {kind}", r.get::<_, String>(0))),
             _ => {}
         }

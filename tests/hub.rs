@@ -99,6 +99,14 @@ async fn the_client_contract() {
     assert_eq!(stored, "sk-test-rotated");
     let (_, v) = m.rpc(Some(&tok_a), "resources/list", json!({})).await;
     assert!(!v.to_string().contains("sk-test"), "no resource carries a secret");
+    // a chain reaches only your own keys or the operator's shared ones (review pass 21)
+    db.execute("INSERT INTO rt.credential (tenant, name, base_url, secret) VALUES ($1, 'op-private', 'https://api.openai.com', 'sk-op') ON CONFLICT DO NOTHING", &[&tenant]).await.unwrap();
+    let (err, r) = m.tool(&tok_a, "credential", json!({"name": "chained", "base_url": "https://api.openai.com", "secret": "s", "fallback": ["op-private"]})).await;
+    assert!(err && r.as_str().unwrap_or("").contains("not yours and not shared"), "{r}");
+    db.execute("UPDATE rt.credential SET shared = true WHERE tenant = $1 AND name = 'op-private'", &[&tenant]).await.unwrap();
+    let (err, r) = m.tool(&tok_a, "credential", json!({"name": "chained", "base_url": "https://api.openai.com", "secret": "s", "fallback": ["op-private"]})).await;
+    assert!(!err, "a shared key may be chained: {r}");
+    db.execute("DELETE FROM rt.credential WHERE tenant = $1 AND name IN ('op-private', 'chained')", &[&tenant]).await.unwrap();
     let creds = m.read(&tok_a, "rt://credentials").await.unwrap();
     assert_eq!((creds[0]["name"].as_str(), creds[0]["kind"].as_str(), creds[0]["host"].as_str()), (Some("openai"), Some("openai"), Some("api.openai.com")));
     assert!(!creds.to_string().contains("sk-test"), "the credentials listing carries no secret");

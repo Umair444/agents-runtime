@@ -24,6 +24,7 @@ client-guide
 wire
 agents
 keep
+live
 ```
 
 ```{toctree}

@@ -214,7 +214,7 @@ impl Gateway {
         }
         let row = db
             .query_opt(
-                "SELECT g.tenant, g.pool, g.harness, g.model, g.credential, g.pgid, c.base_url, c.secret, c.daily_token_cap, g.owner, c.kind, c.model_map, c.fallback \
+                "SELECT g.tenant, g.pool, g.harness, g.model, g.credential, g.pgid, c.base_url, c.secret, c.daily_token_cap, g.owner, c.kind, c.model_map, c.fallback, c.client \
                  FROM rt.gateway_token g JOIN rt.credential c ON c.tenant = g.tenant AND c.name = g.credential \
                  WHERE g.token = $1 AND g.revoked_at IS NULL",
                 &[&token],
@@ -223,6 +223,7 @@ impl Gateway {
             .map_err(e500)?
             .ok_or((401, "unknown or revoked gateway token".to_string()))?;
         let who = Who { tenant: row.get(0), pool: row.get(1), harness: row.get(2), model: row.get(3), credential: row.get(4), pgid: row.get(5), base_url: row.get(6), secret: row.get(7), daily_cap: row.get(8), owner: row.get(9), kind: row.get(10), model_map: row.get(11), fallback: row.get(12) };
+        let holder: Option<String> = row.get(13);
         // attribution: the live turns in the calling process, on THIS runtime and tenant (a pgid alone can repeat across hosts; review G6)
         let live = match who.pgid {
             Some(pgid) => db
@@ -272,9 +273,11 @@ impl Gateway {
         if !who.fallback.is_empty() {
             let rows = db
                 .query(
+                    // the put's rule again at use (review pass 21): the primary's own client's, or shared; a row forced in
+                    // by hand that breaks it is skipped, never spent
                     "SELECT c.name, c.base_url, c.secret, c.daily_token_cap, c.kind, c.model_map FROM unnest($2::text[]) WITH ORDINALITY f(n, i) \
-                     JOIN rt.credential c ON c.tenant = $1 AND c.name = f.n ORDER BY f.i",
-                    &[&who.tenant, &who.fallback],
+                     JOIN rt.credential c ON c.tenant = $1 AND c.name = f.n AND (c.client IS NOT DISTINCT FROM $3 OR c.shared) ORDER BY f.i",
+                    &[&who.tenant, &who.fallback, &holder],
                 )
                 .await
                 .map_err(e500)?;
