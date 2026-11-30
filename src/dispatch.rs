@@ -1,5 +1,7 @@
-//! The dispatcher: poll the wire for agents with unread rows and no live lease, claim up to the free slots, run one
-//! turn each. The turn row is the lease. Its lease is extended only while the harness keeps producing events, never
+//! The dispatcher: poll the wire for conversations with unread rows and no live lease, claim up to the free slots, run
+//! one turn each. A conversation is an agent's mail (one conversation), or one thread of it when the agent runs its
+//! threads apart (rt.agent.threads > 1: up to that many turns at once, each in its own session); mail that arrives for
+//! a conversation whose turn is running is put into that turn when the harness takes a follow-up mid-turn (steering). The turn row is the lease. Its lease is extended only while the harness keeps producing events, never
 //! past the hard ceiling; a turn whose lease ended is fenced (it can write nothing) and its session is cancelled; a
 //! span that fails max_attempts times is quarantined, visibly, and the agent wakes on the rest.
 
@@ -45,6 +47,8 @@ struct Claim {
     token_cap: Option<i64>,
     key: ProcKey,
     agent: String,
+    /// the conversation: None = all of the agent's mail; Some(thread) = that thread ('' = thread-less mail)
+    thread: Option<String>,
     lo: i64,
     hi: i64,
     /// the agent's own ceiling, else the runtime's
@@ -181,16 +185,20 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
     }
     // 2. claim, driven from the inbox index: only agents WITH pending mail are read and locked (review Q6)
     let tx = db.transaction().await?;
+    // one inbox row per CONVERSATION: an agent's mail, or one thread of it for an agent with threads > 1
     let rows = tx
         .query(
             "WITH inbox AS ( \
-               SELECT tenant, to_agent, min(id) AS lo, max(id) AS hi FROM rt.message \
-               WHERE status = 'pending' GROUP BY tenant, to_agent) \
-             SELECT a.tenant, a.name, a.harness, a.model, a.pool, i.lo, i.hi, a.turn_token_cap, a.credential, a.max_turn_s \
+               SELECT m.tenant, m.to_agent, CASE WHEN coalesce(a.threads, 1) > 1 THEN coalesce(m.thread, '') END AS thread, \
+                      min(m.id) AS lo, max(m.id) AS hi \
+               FROM rt.message m JOIN rt.agent a ON a.tenant = m.tenant AND a.name = m.to_agent \
+               WHERE m.status = 'pending' GROUP BY 1, 2, 3) \
+             SELECT a.tenant, a.name, a.harness, a.model, a.pool, i.lo, i.hi, a.turn_token_cap, a.credential, a.max_turn_s, i.thread, \
+                    coalesce(a.threads, 1)::int8, (SELECT count(*) FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.ended_at IS NULL) \
              FROM inbox i JOIN rt.agent a ON a.tenant = i.tenant AND a.name = i.to_agent \
              WHERE a.stopped_at IS NULL \
                AND (a.warm_by IS NULL OR a.warm_by = $2 OR NOT EXISTS (SELECT 1 FROM rt.runtime r WHERE r.id = a.warm_by AND r.heartbeat_at > now() - make_interval(secs => $3))) \
-               AND NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.ended_at IS NULL) \
+               AND NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND coalesce(t.thread, '') = coalesce(i.thread, '') AND t.ended_at IS NULL) \
                AND NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.stop_reason = 'infra' AND t.ended_at > now() - interval '30 seconds') \
                AND NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.stop_reason = 'held' AND t.ended_at > now() - interval '10 minutes') \
              ORDER BY i.lo LIMIT $1 FOR UPDATE OF a SKIP LOCKED",
@@ -198,8 +206,16 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
         )
         .await?;
     let mut claims = Vec::new();
+    // live turns per agent, counting this pass's claims: an agent runs at most `threads` conversations at once
+    let mut running: HashMap<(String, String), i64> = HashMap::new();
     for r in rows {
         let (tenant, agent, harness, model, pname): (String, String, String, String, String) = (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4));
+        let thread: Option<String> = r.get(10);
+        let (cap, live): (i64, i64) = (r.get(11), r.get(12));
+        let n = running.entry((tenant.clone(), agent.clone())).or_insert(live);
+        if *n >= cap {
+            continue;
+        }
         let (lo, hi): (i64, i64) = (r.get(5), r.get(6));
         let token_cap: Option<i64> = r.get(7);
         let credential: String = r.get(8);
@@ -214,7 +230,7 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
         }
         // a forever agent whose session is being warmed right now: its mail waits a pass, or the turn would open a second
         // session beside the warm one and the two openers would overwrite each other's hub token (measured: lab F2)
-        if pool.warming.lock().unwrap().contains(&(tenant.clone(), agent.clone())) {
+        if thread.is_none() && pool.warming.lock().unwrap().contains(&(tenant.clone(), agent.clone())) {
             continue;
         }
         if !credential.is_empty() && !pool.gated(&harness) {
@@ -239,19 +255,20 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
             (r.get(0), r.get(1))
         };
         if attempts >= cfg.max_attempts || infra >= 3 * cfg.max_attempts {
-            quarantine(&tx, &tenant, &agent, &harness, &model, lo, hi, attempts + infra).await?;
+            quarantine(&tx, &tenant, &agent, thread.as_deref(), &harness, &model, lo, hi, attempts + infra).await?;
             continue;
         }
         let lease_s = cfg.lease.as_secs_f64();
         let id: i64 = tx
             .query_one(
-                "INSERT INTO rt.turn (tenant, agent, harness, model, from_msg_id, to_msg_id, lease_until, owner) \
-                 VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7), $8) RETURNING id",
-                &[&tenant, &agent, &harness, &model, &lo, &hi, &lease_s, &cfg.owner],
+                "INSERT INTO rt.turn (tenant, agent, harness, model, from_msg_id, to_msg_id, lease_until, owner, thread) \
+                 VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7), $8, $9) RETURNING id",
+                &[&tenant, &agent, &harness, &model, &lo, &hi, &lease_s, &cfg.owner, &thread],
             )
             .await?
             .get(0);
-        claims.push(Claim { turn_id: id, token_cap, key: ProcKey { tenant, pool: pname, harness, model, credential }, agent, lo, hi, max_turn });
+        *n += 1;
+        claims.push(Claim { turn_id: id, token_cap, key: ProcKey { tenant, pool: pname, harness, model, credential }, agent, thread, lo, hi, max_turn });
     }
     tx.commit().await?;
     for c in claims {
@@ -265,21 +282,22 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
 
 /// Poison input (review P1/Q5): the span is consumed and MARKED on each row, a turn row says so, and whoever sent the span
 /// is told which ids, so a quarantined message is never mistaken for an answered one.
-async fn quarantine(tx: &tokio_postgres::Transaction<'_>, tenant: &str, agent: &str, harness: &str, model: &str, lo: i64, hi: i64, attempts: i64) -> Result<(), pg::Error> {
+#[allow(clippy::too_many_arguments)]
+async fn quarantine(tx: &tokio_postgres::Transaction<'_>, tenant: &str, agent: &str, thread: Option<&str>, harness: &str, model: &str, lo: i64, hi: i64, attempts: i64) -> Result<(), pg::Error> {
     let turn_id: i64 = tx
         .query_one(
-            "INSERT INTO rt.turn (tenant, agent, harness, model, from_msg_id, to_msg_id, lease_until, ended_at, stop_reason, error) \
-             VALUES ($1, $2, $3, $4, $5, $6, now(), now(), 'quarantined', $7) RETURNING id",
-            &[&tenant, &agent, &harness, &model, &lo, &hi, &format!("{attempts} failed attempts on messages {lo}..{hi}")],
+            "INSERT INTO rt.turn (tenant, agent, harness, model, from_msg_id, to_msg_id, lease_until, ended_at, stop_reason, error, thread) \
+             VALUES ($1, $2, $3, $4, $5, $6, now(), now(), 'quarantined', $7, $8) RETURNING id",
+            &[&tenant, &agent, &harness, &model, &lo, &hi, &format!("{attempts} failed attempts on messages {lo}..{hi}"), &thread],
         )
         .await?
         .get(0);
     let mark = serde_json::json!({"quarantined": turn_id});
     let rows = tx
         .query(
-            "UPDATE rt.message SET status = 'delivered', delivered_at = now(), delivery = coalesce(delivery, '{}'::jsonb) || $5::jsonb \
-             WHERE to_agent = $1 AND tenant = $2 AND status = 'pending' AND id BETWEEN $3 AND $4 RETURNING id, from_agent",
-            &[&agent, &tenant, &lo, &hi, &mark],
+            &format!("UPDATE rt.message SET status = 'delivered', delivered_at = now(), delivery = coalesce(delivery, '{{}}'::jsonb) || $5::jsonb \
+                      WHERE to_agent = $1 AND tenant = $2 AND status = 'pending' AND id BETWEEN $3 AND $4 AND {} RETURNING id, from_agent", in_conv(6)),
+            &[&agent, &tenant, &lo, &hi, &mark, &thread],
         )
         .await?;
     let ids: Vec<i64> = rows.iter().map(|r| r.get(0)).collect();
@@ -298,12 +316,18 @@ async fn quarantine(tx: &tokio_postgres::Transaction<'_>, tenant: &str, agent: &
     Ok(())
 }
 
+/// The conversation filter on rt.message, its thread at parameter `$n`: all of the agent's mail (NULL), or one thread.
+fn in_conv(n: usize) -> String {
+    format!("(${n}::text IS NULL OR coalesce(thread, '') = ${n})")
+}
+
 async fn turn(cfg: Cfg, pool: Arc<Pool>, c: Claim, _permit: OwnedSemaphorePermit) {
     let t0 = std::time::Instant::now();
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    pool.stops.lock().unwrap().insert((c.key.tenant.clone(), c.agent.clone()), stop.clone());
+    let slot = (c.key.tenant.clone(), crate::pool::slot(&c.agent, c.thread.as_deref()));
+    pool.stops.lock().unwrap().insert(slot.clone(), stop.clone());
     turn_outcome(&cfg, &pool, &c, t0, stop).await;
-    pool.stops.lock().unwrap().remove(&(c.key.tenant.clone(), c.agent.clone()));
+    pool.stops.lock().unwrap().remove(&slot);
 }
 
 async fn turn_outcome(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, t0: std::time::Instant, stop: Arc<std::sync::atomic::AtomicBool>) {
@@ -328,7 +352,7 @@ async fn turn_outcome(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, t0: std::time::Ins
                 }
                 Ok(false) => {
                     // fenced: the lease ended under us; the row already says why, and nothing of ours was written
-                    pool.drop_session(&c.key, &c.agent).await;
+                    pool.drop_session(&c.key, &crate::pool::slot(&c.agent, c.thread.as_deref())).await;
                     eprintln!("turn {}: {}: finished after its lease ended; discarded", c.turn_id, c.agent);
                 }
                 Err(e) => {
@@ -339,7 +363,7 @@ async fn turn_outcome(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, t0: std::time::Ins
                             .execute("UPDATE rt.turn SET ended_at = now(), stop_reason = 'infra', error = $2 WHERE id = $1 AND ended_at IS NULL", &[&c.turn_id, &detail])
                             .await;
                     }
-                    pool.drop_session(&c.key, &c.agent).await;
+                    pool.drop_session(&c.key, &crate::pool::slot(&c.agent, c.thread.as_deref())).await;
                     eprintln!("turn {}: {}: {detail}", c.turn_id, c.agent);
                 }
             }
@@ -372,7 +396,7 @@ async fn turn_outcome(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, t0: std::time::Ins
                     .execute("UPDATE rt.turn SET ended_at = now(), stop_reason = $2, error = $3 WHERE id = $1 AND ended_at IS NULL", &[&c.turn_id, &reason, &detail])
                     .await;
             }
-            pool.drop_session(&c.key, &c.agent).await;
+            pool.drop_session(&c.key, &crate::pool::slot(&c.agent, c.thread.as_deref())).await;
             if detail.contains("harness exited") || detail.contains("stdin closed") {
                 pool.drop_proc(&c.key).await;
             }
@@ -393,26 +417,58 @@ pub fn outside_span(detail: &str) -> bool {
 /// (stop reason, usage, session id, steps written)
 type TurnOk = (String, Option<Usage>, String, i32);
 
-async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync::atomic::AtomicBool>) -> Result<TurnOk, (&'static str, String)> {
-    let db = pg::connect(&cfg.dsn).await.map_err(|e| ("infra", format!("db: {e}")))?;
+/// How often a running turn looks for new mail in its conversation (steering harnesses only).
+const STEER_POLL: Duration = Duration::from_secs(1);
+
+/// A turn's steer loop: stopped and abandoned when dropped (a fenced or failed turn); `finish` lets an in-flight
+/// follow-up settle first, so the span the turn closes on covers every message the harness took.
+struct Steer(Arc<std::sync::atomic::AtomicBool>, Option<JoinHandle<()>>);
+
+impl Steer {
+    async fn finish(&mut self) {
+        self.0.store(true, Ordering::Release);
+        if let Some(h) = self.1.take() {
+            let _ = tokio::time::timeout(Duration::from_secs(5), h).await;
+        }
+    }
+}
+
+impl Drop for Steer {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+        if let Some(h) = self.1.take() {
+            h.abort();
+        }
+    }
+}
+
+/// A conversation's pending mail with id > `after` (and <= `upto`), oldest first.
+async fn inbox(db: &pg::Client, c: &Claim, after: i64, upto: Option<i64>) -> Result<Vec<rebuild::WireMsg>, pg::Error> {
     let rows = db
         .query(
-            "SELECT id, from_agent, thread, reply_to, body FROM rt.message \
-             WHERE to_agent = $1 AND tenant = $2 AND status = 'pending' AND id BETWEEN $3 AND $4 ORDER BY id",
-            &[&c.agent, &c.key.tenant, &c.lo, &c.hi],
+            &format!("SELECT id, from_agent, thread, reply_to, body FROM rt.message \
+                      WHERE to_agent = $1 AND tenant = $2 AND status = 'pending' AND id > $3 AND ($4::int8 IS NULL OR id <= $4) \
+                        AND {} ORDER BY id", in_conv(5)),
+            &[&c.agent, &c.key.tenant, &after, &upto, &c.thread],
         )
-        .await
-        .map_err(|e| ("infra", format!("read inbox: {e}")))?;
-    let msgs: Vec<rebuild::WireMsg> = rows
+        .await?;
+    Ok(rows
         .iter()
         .map(|r| rebuild::WireMsg { id: r.get(0), from: r.get(1), thread: r.get::<_, Option<String>>(2).unwrap_or_default(), reply_to: r.get(3), body: r.get(4) })
-        .collect();
-    // what earlier attempts on an overlapping span already sent (review P2/Q1): the wire is the record, the model is told
+        .collect())
+}
+
+async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync::atomic::AtomicBool>) -> Result<TurnOk, (&'static str, String)> {
+    let db = pg::connect(&cfg.dsn).await.map_err(|e| ("infra", format!("db: {e}")))?;
+    let msgs = inbox(&db, c, c.lo - 1, Some(c.hi)).await.map_err(|e| ("infra", format!("read inbox: {e}")))?;
+    // what earlier attempts on an overlapping span of this conversation already sent (review P2/Q1): the wire is the
+    // record, the model is told
     let prior = db
         .query(
             "SELECT m.to_agent, m.thread, m.body FROM rt.sent s JOIN rt.turn t ON t.id = s.turn_id JOIN rt.message m ON m.id = s.msg_id \
-             WHERE t.tenant = $1 AND t.agent = $2 AND t.id <> $3 AND t.from_msg_id <= $5 AND t.to_msg_id >= $4 ORDER BY s.msg_id",
-            &[&c.key.tenant, &c.agent, &c.turn_id, &c.lo, &c.hi],
+             WHERE t.tenant = $1 AND t.agent = $2 AND t.id <> $3 AND t.from_msg_id <= $5 AND t.to_msg_id >= $4 \
+               AND coalesce(t.thread, '') = coalesce($6::text, '') ORDER BY s.msg_id",
+            &[&c.key.tenant, &c.agent, &c.turn_id, &c.lo, &c.hi, &c.thread],
         )
         .await
         .map_err(|e| ("infra", format!("read prior sends: {e}")))?;
@@ -422,17 +478,19 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync:
         .await
         .map_err(|e| ("infra", format!("read agent: {e}")))?;
     let (charter, memory): (String, Option<String>) = (who.get(0), who.get(1));
-    let h = open(cfg, pool, &db, &c.key, &c.agent).await.map_err(|e| ("infra", e))?;
-    let (proc_, sid, in_flight, primed) = (h.proc_, h.sid, h.in_flight, h.primed);
+    let h = open(cfg, pool, &db, &c.key, &c.agent, c.thread.as_deref()).await.map_err(|e| ("infra", e))?;
+    let (proc_, sid, in_flight, primed, used) = (h.proc_, h.sid, h.in_flight, h.primed, h.used);
     // a session not yet given its charter (new, or warmed before any mail) gets it and the wire's history now
     let created = !primed.load(Ordering::Acquire);
     // a fresh session gets the wire's recent history with this agent (both directions): the wire is the record,
-    // so a rebuild on any harness starts from what the agent was told and what it said
+    // so a rebuild on any harness starts from what the agent was told and what it said. A conversation's history is its
+    // own thread's: one person's words never reach another's conversation.
     let history = if created {
         db.query(
             "SELECT id, from_agent, to_agent, thread, reply_to, body FROM rt.message \
-             WHERE tenant = $2 AND (to_agent = $1 OR from_agent = $1) AND id < $3 ORDER BY id DESC LIMIT 40",
-            &[&c.agent, &c.key.tenant, &c.lo],
+             WHERE tenant = $2 AND (to_agent = $1 OR from_agent = $1) AND id < $3 \
+               AND ($4::text IS NULL OR coalesce(thread, '') = $4) ORDER BY id DESC LIMIT 40",
+            &[&c.agent, &c.key.tenant, &c.lo, &c.thread],
         )
         .await
         .map_err(|e| ("infra", format!("read history: {e}")))?
@@ -516,6 +574,31 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync:
         })
     };
     in_flight.store(true, Ordering::Release);
+    // mid-turn mail: a harness that takes a follow-up into a running turn gets this conversation's new mail as it lands;
+    // the turn's span grows to cover it (to_msg_id), so it is delivered with this turn and never claimed again
+    let mut steer = proc_.client.steering.then(|| {
+        let (proc_, sid, dsn, c, raw) = (proc_.clone(), sid.clone(), cfg.dsn.clone(), c.clone(), pool.raw(&c.key.harness));
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let d = done.clone();
+        Steer(done, Some(tokio::spawn(async move {
+            let Ok(db) = pg::connect(&dsn).await else { return };
+            let mut hi = c.hi;
+            while !d.load(Ordering::Acquire) {
+                tokio::time::sleep(STEER_POLL).await;
+                let Ok(new) = inbox(&db, &c, hi, None).await else { continue };
+                let Some(top) = new.last().map(|m| m.id) else { continue };
+                let text = if raw { rebuild::raw(&new) } else { rebuild::prompt(&c.agent, "", None, &[], &new, false) };
+                match proc_.client.steer(&sid, &text).await.as_deref() {
+                    Ok("injected") => {
+                        let _ = db.execute("UPDATE rt.turn SET to_msg_id = $2 WHERE id = $1 AND ended_at IS NULL", &[&c.turn_id, &top]).await;
+                        eprintln!("turn {}: {}: messages {}..{top} put into the running turn", c.turn_id, c.agent, hi + 1);
+                        hi = top;
+                    }
+                    _ => return,   // the turn is ending (or the harness refused): the mail waits for the next turn
+                }
+            }
+        })))
+    });
     // the collector: every ACP update, as it arrives, becomes a beat, a step row (written through, guarded by the
     // live lease) and, for usage, the spent counter. It ends when the prompt's sink is dropped.
     let (sink, rx) = mpsc::unbounded_channel::<Value>();
@@ -543,7 +626,12 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync:
             return Err((reason, format!("{why}; cancel {}", if acked { "acknowledged" } else { "not acknowledged: harness killed" })));
         }
     };
+    // the steer loop is done before the turn closes: an answer it is still waiting for comes before the prompt's own
+    if let Some(s) = steer.as_mut() {
+        s.finish().await;
+    }
     in_flight.store(false, Ordering::Release);
+    *used.lock().unwrap() = std::time::Instant::now();
     hb.abort();
     match res {
         Ok(Ok((stop, usage))) => {
@@ -672,9 +760,14 @@ fn usage_of(u: &Value) -> Option<Usage> {
 /// The agent's session in its process, opened if it has none: shared by a turn and a warm. The hub token rides in the
 /// session's MCP headers, so it is minted only when a session is created; the session id is recorded beside it once
 /// known, and a send is fenced to that pair (review Q3).
-async fn open(cfg: &Cfg, pool: &Arc<Pool>, db: &pg::Client, key: &ProcKey, agent: &str) -> Result<crate::pool::Handle, String> {
+/// A conversation of a threads > 1 agent keeps its token and session in rt.session; the one conversation, on rt.agent.
+async fn open(cfg: &Cfg, pool: &Arc<Pool>, db: &pg::Client, key: &ProcKey, agent: &str, thread: Option<&str>) -> Result<crate::pool::Handle, String> {
     let who = db
-        .query_one("SELECT servers, session_id, workspace FROM rt.agent WHERE tenant = $1 AND name = $2", &[&key.tenant, &agent])
+        .query_one(
+            "SELECT a.servers, CASE WHEN $3::text IS NULL THEN a.session_id ELSE s.session_id END, a.workspace FROM rt.agent a \
+             LEFT JOIN rt.session s ON s.tenant = a.tenant AND s.agent = a.name AND s.thread = $3 WHERE a.tenant = $1 AND a.name = $2",
+            &[&key.tenant, &agent, &thread],
+        )
         .await
         .map_err(|e| format!("read agent: {e}"))?;
     let (servers, expected, own): (Option<Value>, Option<String>, Option<String>) = (who.get(0), who.get(1), who.get(2));
@@ -688,17 +781,27 @@ async fn open(cfg: &Cfg, pool: &Arc<Pool>, db: &pg::Client, key: &ProcKey, agent
     let ws = ws.to_string_lossy().into_owned();
     let token = pg::token();
     let h = pool
-        .session_with(key, agent, &ws, &token, servers.as_ref(), expected.as_deref(), || async {
-            db.execute("UPDATE rt.agent SET token = $3, session_id = NULL WHERE tenant = $1 AND name = $2", &[&key.tenant, &agent, &token])
-                .await
-                .map(|_| ())
-                .map_err(|e| e.to_string())
+        .session_with(key, agent, thread, &ws, &token, servers.as_ref(), expected.as_deref(), || async {
+            match thread {
+                None => db.execute("UPDATE rt.agent SET token = $3, session_id = NULL WHERE tenant = $1 AND name = $2", &[&key.tenant, &agent, &token]).await,
+                Some(t) => db
+                    .execute(
+                        "INSERT INTO rt.session (tenant, agent, thread, token) VALUES ($1, $2, $3, $4) \
+                         ON CONFLICT (tenant, agent, thread) DO UPDATE SET token = EXCLUDED.token, session_id = NULL",
+                        &[&key.tenant, &agent, &t, &token],
+                    )
+                    .await,
+            }
+            .map(|_| ())
+            .map_err(|e| e.to_string())
         })
         .await?;
     if h.created {
-        db.execute("UPDATE rt.agent SET session_id = $3 WHERE tenant = $1 AND name = $2", &[&key.tenant, &agent, &h.sid])
-            .await
-            .map_err(|e| format!("record session: {e}"))?;
+        match thread {
+            None => db.execute("UPDATE rt.agent SET session_id = $3 WHERE tenant = $1 AND name = $2", &[&key.tenant, &agent, &h.sid]).await,
+            Some(t) => db.execute("UPDATE rt.session SET session_id = $4 WHERE tenant = $1 AND agent = $2 AND thread = $3", &[&key.tenant, &agent, &t, &h.sid]).await,
+        }
+        .map_err(|e| format!("record session: {e}"))?;
     }
     Ok(h)
 }
@@ -711,10 +814,16 @@ async fn reconcile(db: &pg::Client, cfg: &Cfg, pool: &Arc<Pool>) -> Result<(), p
     forget(db).await?;
     let host = lifecycle::Host::read();
     let views = pool.snapshot().await;
-    let (tenants, names): (Vec<String>, Vec<String>) = views.iter().map(|v| (v.key.tenant.clone(), v.agent.clone())).unzip();
+    // every session is one conversation; its keep is its agent's, its idleness its own (pool: last used)
+    let (tenants, names): (Vec<String>, Vec<String>) = views.iter().map(|v| (v.key.tenant.clone(), crate::pool::unslot(&v.slot).0.to_string())).unzip();
     let rows = db
         .query(
-            "SELECT a.tenant, a.name, a.keep, a.stopped_at IS NOT NULL, a.harness, a.model, a.pool, a.credential,                     extract(epoch FROM now() - (SELECT max(t.ended_at) FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name))::float8,                     EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.ended_at IS NULL),                     a.warm_by IS NULL OR a.warm_by = $3 OR NOT EXISTS (SELECT 1 FROM rt.runtime r WHERE r.id = a.warm_by AND r.heartbeat_at > now() - make_interval(secs => $4))              FROM rt.agent a              WHERE a.keep = 'forever' OR a.stopped_at IS NOT NULL OR (a.tenant, a.name) IN (SELECT * FROM unnest($1::text[], $2::text[]))",
+            "SELECT a.tenant, a.name, a.keep, a.stopped_at IS NOT NULL, a.harness, a.model, a.pool, a.credential, \
+                    EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.ended_at IS NULL), \
+                    a.warm_by IS NULL OR a.warm_by = $3 OR NOT EXISTS (SELECT 1 FROM rt.runtime r WHERE r.id = a.warm_by AND r.heartbeat_at > now() - make_interval(secs => $4)), \
+                    coalesce(a.threads, 1) > 1 \
+             FROM rt.agent a \
+             WHERE a.keep = 'forever' OR a.stopped_at IS NOT NULL OR (a.tenant, a.name) IN (SELECT * FROM unnest($1::text[], $2::text[]))",
             &[&tenants, &names, &cfg.owner, &cfg.orphan.as_secs_f64()],
         )
         .await?;
@@ -723,45 +832,47 @@ async fn reconcile(db: &pg::Client, cfg: &Cfg, pool: &Arc<Pool>) -> Result<(), p
         by.insert((r.get(0), r.get(1)), r);
     }
     for v in &views {
-        let Some(r) = by.get(&(v.key.tenant.clone(), v.agent.clone())) else {
-            pool.release(&v.key, &v.agent).await;   // retired: nothing will ever prompt this session again
+        let (agent, thread) = crate::pool::unslot(&v.slot);
+        let Some(r) = by.get(&(v.key.tenant.clone(), agent.to_string())) else {
+            pool.release(&v.key, &v.slot).await;   // retired: nothing will ever prompt this session again
             continue;
         };
         let (keep, stopped): (Option<String>, bool) = (r.get(2), r.get(3));
         let now_key = ProcKey { tenant: r.get(0), pool: r.get(6), harness: r.get(4), model: r.get(5), credential: r.get(7) };
-        let since_turn = r.get::<_, Option<f64>>(8).map(|s| Duration::from_secs_f64(s.max(0.0)));
-        let idle = since_turn.map_or(v.born.elapsed(), |d| d.min(v.born.elapsed()));
         let keep = Keep::parse(keep.as_deref(), cfg.keep_idle);
         let decision = if !v.busy && now_key != v.key {
             Decision::Drop("its harness, model, pool or credential changed")
+        } else if !v.busy && thread.is_some() != r.get::<_, bool>(10) {
+            Decision::Drop("its threads setting changed")
         } else {
-            lifecycle::decide(&keep, lifecycle::Sess { busy: v.busy, idle, stopped }, host, cfg.keep_idle)
+            lifecycle::decide(&keep, lifecycle::Sess { busy: v.busy, idle: v.idle, stopped }, host, cfg.keep_idle)
         };
         if let Decision::Drop(why) = decision {
-            pool.release(&v.key, &v.agent).await;
-            if keep == Keep::Forever || stopped {
-                db.execute("UPDATE rt.agent SET warm_by = NULL WHERE tenant = $1 AND name = $2 AND warm_by = $3", &[&v.key.tenant, &v.agent, &cfg.owner]).await?;
+            pool.release(&v.key, &v.slot).await;
+            if thread.is_none() && (keep == Keep::Forever || stopped) {
+                db.execute("UPDATE rt.agent SET warm_by = NULL WHERE tenant = $1 AND name = $2 AND warm_by = $3", &[&v.key.tenant, &agent, &cfg.owner]).await?;
             }
-            eprintln!("lifecycle: {} released ({why}; idle {:.0}s, keep {keep:?})", v.agent, idle.as_secs_f64());
+            let who = thread.map_or(agent.to_string(), |t| format!("{agent} ({t:?})"));
+            eprintln!("lifecycle: {who} released ({why}; idle {:.0}s, keep {keep:?})", v.idle.as_secs_f64());
         }
     }
-    // a stopped agent's live turn here: raise its flag, the turn's fast loop fences within a quarter second
-    for r in &rows {
-        if r.get::<_, bool>(3) && r.get::<_, bool>(9) {
-            if let Some(f) = pool.stops.lock().unwrap().get(&(r.get::<_, String>(0), r.get::<_, String>(1))) {
-                f.store(true, Ordering::Release);
-            }
+    // a stopped agent's live turns here: raise their flags, each turn's fast loop fences within a quarter second
+    let stopped: std::collections::HashSet<(String, String)> = rows.iter().filter(|r| r.get::<_, bool>(3) && r.get::<_, bool>(8)).map(|r| (r.get(0), r.get(1))).collect();
+    for ((tenant, slot), f) in pool.stops.lock().unwrap().iter() {
+        if stopped.contains(&(tenant.clone(), crate::pool::unslot(slot).0.to_string())) {
+            f.store(true, Ordering::Release);
         }
     }
     let reaped = pool.reap_empty(Duration::from_secs(10)).await;
     if reaped > 0 {
         eprintln!("lifecycle: {reaped} harness process(es) with no kept session reaped");
     }
-    // warm: forever, not stopped, no live turn, no session here, no other live runtime warming it, a harness we serve
+    // warm: forever, not stopped, no live turn, no session here, no other live runtime warming it, a harness we serve.
+    // An agent that runs its threads apart opens each conversation's session on its first turn: nothing to warm.
     for r in &rows {
         let (tenant, name, keep, stopped): (String, String, Option<String>, bool) = (r.get(0), r.get(1), r.get(2), r.get(3));
         let (harness, credential): (String, String) = (r.get(4), r.get(7));
-        if keep.as_deref() != Some("forever") || stopped || r.get::<_, bool>(9) || !r.get::<_, bool>(10) {
+        if keep.as_deref() != Some("forever") || stopped || r.get::<_, bool>(8) || !r.get::<_, bool>(9) || r.get::<_, bool>(10) {
             continue;
         }
         if !pool.has(&harness) || (!credential.is_empty() && !pool.gated(&harness)) || pool.holds(&tenant, &name).await {
@@ -785,7 +896,7 @@ async fn reconcile(db: &pg::Client, cfg: &Cfg, pool: &Arc<Pool>) -> Result<(), p
         tokio::spawn(async move {
             let t0 = std::time::Instant::now();
             let r = match pg::connect(&cfg.dsn).await {
-                Ok(db) => open(&cfg, &pool, &db, &key, &name).await.map(|_| ()),
+                Ok(db) => open(&cfg, &pool, &db, &key, &name, None).await.map(|_| ()),
                 Err(e) => Err(format!("db: {e}")),
             };
             match r {
@@ -837,20 +948,21 @@ async fn close_ok(dsn: &str, c: &Claim, stop: &str, usage: Option<Usage>, sessio
         Some(u) => (Some(u.input), Some(u.output), Some(u.cached)),
         None => (None, None, None),
     };
-    let fenced = tx
-        .execute(
-            "UPDATE rt.turn SET ended_at = now(), stop_reason = $2, tokens_in = $3, tokens_out = $4, tokens_cached = $5, session_id = $6 WHERE id = $1 AND ended_at IS NULL",
+    // the span's end is the row's: mail put into the running turn mid-turn moved it past the claim's `hi`
+    let Some(hi) = tx
+        .query_opt(
+            "UPDATE rt.turn SET ended_at = now(), stop_reason = $2, tokens_in = $3, tokens_out = $4, tokens_cached = $5, session_id = $6 WHERE id = $1 AND ended_at IS NULL RETURNING to_msg_id",
             &[&c.turn_id, &stop, &ti, &to, &tc, &session],
         )
         .await?
-        == 0;
-    if fenced {
+        .map(|r| r.get::<_, i64>(0))
+    else {
         tx.rollback().await?;
-        return Ok(false);
-    }
+        return Ok(false);   // fenced
+    };
     tx.execute(
-        "UPDATE rt.message SET status = 'delivered', delivered_at = now() WHERE to_agent = $1 AND tenant = $2 AND status = 'pending' AND id BETWEEN $3 AND $4",
-        &[&c.agent, &c.key.tenant, &c.lo, &c.hi],
+        &format!("UPDATE rt.message SET status = 'delivered', delivered_at = now() WHERE to_agent = $1 AND tenant = $2 AND status = 'pending' AND id BETWEEN $3 AND $4 AND {}", in_conv(5)),
+        &[&c.agent, &c.key.tenant, &c.lo, &hi, &c.thread],
     )
     .await?;
     tx.commit().await?;

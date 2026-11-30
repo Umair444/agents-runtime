@@ -46,6 +46,9 @@ pub struct Client {
     inner: Arc<Inner>,
     child: Mutex<Option<Child>>,
     pub caps: Value,
+    /// the harness takes a follow-up into a RUNNING turn (`_session/steering`, advertised as initialize's
+    /// `_meta.steering.supported`): mail that arrives mid-turn reaches that turn instead of waiting for the next one
+    pub steering: bool,
 }
 
 impl Client {
@@ -98,7 +101,7 @@ impl Client {
                 let _ = w.send(Err("harness exited".into()));
             }
         });
-        let client = Client { inner, child: Mutex::new(Some(child)), caps: Value::Null };
+        let client = Client { inner, child: Mutex::new(Some(child)), caps: Value::Null, steering: false };
         let init = client
             .call(
                 "initialize",
@@ -106,7 +109,8 @@ impl Client {
                        "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}}}),
             )
             .await?;
-        Ok(Client { caps: init.get("agentCapabilities").cloned().unwrap_or(Value::Null), ..client })
+        let steering = init.pointer("/_meta/steering/supported").and_then(Value::as_bool).unwrap_or(false);
+        Ok(Client { caps: init.get("agentCapabilities").cloned().unwrap_or(Value::Null), steering, ..client })
     }
 
     pub async fn call(&self, method: &str, params: Value) -> Result<Value> {
@@ -171,6 +175,17 @@ impl Client {
         let r = res?;
         let stop = r.get("stopReason").and_then(Value::as_str).unwrap_or("unknown").to_string();
         Ok((stop, r.get("usage").and_then(Usage::from_acp)))
+    }
+
+    /// A follow-up into the session's running turn (claude-agent-acp 0.113: `_session/steering`). With
+    /// `idleBehavior: promptRequired` an idle session takes nothing. Returns the harness's outcome: "injected" (the
+    /// running turn has it), or "promptRequired" (no turn was running: the text is still the caller's).
+    pub async fn steer(&self, session: &str, text: &str) -> Result<String> {
+        let r = self
+            .call("_session/steering", json!({"sessionId": session, "prompt": [{"type": "text", "text": text}],
+                                              "_meta": {"steering": {"idleBehavior": "promptRequired"}}}))
+            .await?;
+        Ok(r.get("outcome").and_then(Value::as_str).unwrap_or("unknown").to_string())
     }
 
     /// The harness's pid, which is also its process group id (setsid at spawn).

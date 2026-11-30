@@ -142,6 +142,7 @@ Description: `Create or update an agent in your tenant (the charter is who it is
 | `session` | string | no | adopt a session the harness already stored: a harness spec with `resume` loads it on the next turn. `''` forgets it |
 | `retain` | string | no | `all` (default) or `none`: once a turn is done with them, the runtime keeps only a hash and the length of the agent's delivered mail and none of its step text (within a minute) |
 | `max_turn_s` | integer | no | its own turn ceiling, 30 to 86400 seconds (default `ARUN_MAX_TURN_S`) |
+| `threads` | integer | no | 1 to 64: how many of its threads it works on at once, each its own conversation ({doc}`lifecycle`, Conversations); default 1 |
 
 A credential that does not exist in your tenant, belongs to another client, or was stored by the operator and is not shared is refused. A bound credential routes the agent's model calls through the gateway.
 

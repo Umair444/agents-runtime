@@ -283,3 +283,43 @@ CREATE OR REPLACE TRIGGER turn_begun AFTER INSERT ON rt.turn FOR EACH ROW EXECUT
 CREATE OR REPLACE TRIGGER turn_ended AFTER UPDATE OF ended_at ON rt.turn FOR EACH ROW
   WHEN (OLD.ended_at IS DISTINCT FROM NEW.ended_at) EXECUTE FUNCTION rt.turn_touched();
 CREATE OR REPLACE TRIGGER step_written AFTER INSERT OR UPDATE ON rt.step FOR EACH ROW EXECUTE FUNCTION rt.turn_touched();
+
+-- ── 1.7: conversations ───────────────────────────────────────────────────────────────────────────────────────────────
+-- An agent with `threads` > 1 runs a turn per THREAD of its mail, up to that many at once, each in its own harness
+-- session: two people asking one agent at the same time are two conversations, and every step belongs to exactly one
+-- of them (step → turn → thread). NULL or 1 = one conversation for all its mail, as before 1.7. Its charter, memory and
+-- workspace are shared by all its conversations; a conversation's history is its own thread's.
+--   rt.turn.thread   the conversation a turn serves: NULL = all of the agent's mail (one conversation); '' = thread-less mail
+--   rt.session       a conversation's session and the hub token it presents (the one-conversation session stays on rt.agent)
+ALTER TABLE rt.agent ADD COLUMN IF NOT EXISTS threads integer;
+DO $$ BEGIN
+  ALTER TABLE rt.agent ADD CONSTRAINT agent_threads_range CHECK (threads IS NULL OR threads BETWEEN 1 AND 64);
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+ALTER TABLE rt.turn ADD COLUMN IF NOT EXISTS thread text;
+CREATE TABLE IF NOT EXISTS rt.session (
+  tenant     text NOT NULL,
+  agent      text NOT NULL,
+  thread     text NOT NULL,
+  token      text,
+  session_id text,
+  PRIMARY KEY (tenant, agent, thread)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS rt_session_token ON rt.session (token) WHERE token IS NOT NULL;
+-- one live turn per conversation (it was one per agent): created before the old index goes, so no window has neither
+CREATE UNIQUE INDEX IF NOT EXISTS rt_turn_live_thread ON rt.turn (tenant, agent, coalesce(thread, '')) WHERE ended_at IS NULL;
+DROP INDEX IF EXISTS rt.rt_turn_live;
+-- a changed body (harness, model, credential, pool, servers, workspace) ends every conversation's session, as it ends
+-- the agent's own (agent_put sets rt.agent.session_id NULL); a retired agent's conversations go with it
+CREATE OR REPLACE FUNCTION rt.agent_sessions_reset() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    DELETE FROM rt.session WHERE tenant = OLD.tenant AND agent = OLD.name;
+  ELSE
+    UPDATE rt.session SET session_id = NULL WHERE tenant = NEW.tenant AND agent = NEW.name;
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE OR REPLACE TRIGGER agent_body_changed AFTER UPDATE OF harness, model, credential, pool, servers, workspace ON rt.agent FOR EACH ROW
+  WHEN ((OLD.harness, OLD.model, OLD.credential, OLD.pool, OLD.servers, OLD.workspace) IS DISTINCT FROM (NEW.harness, NEW.model, NEW.credential, NEW.pool, NEW.servers, NEW.workspace))
+  EXECUTE FUNCTION rt.agent_sessions_reset();
+CREATE OR REPLACE TRIGGER agent_retired AFTER DELETE ON rt.agent FOR EACH ROW EXECUTE FUNCTION rt.agent_sessions_reset();

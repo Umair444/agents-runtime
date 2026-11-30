@@ -298,7 +298,11 @@ async fn principal(db: &pg::Client, token: &str) -> Result<Option<Principal>, St
         let r = db.query_opt("SELECT tenant, name FROM rt.client WHERE token = $1", &[&token]).await.map_err(|e| e.to_string())?;
         return Ok(r.map(|r| Principal::Client { tenant: r.get(0), name: r.get(1) }));
     }
-    let r = db.query_opt("SELECT tenant, name FROM rt.agent WHERE token = $1", &[&token]).await.map_err(|e| e.to_string())?;
+    // a session token: the agent's one conversation (rt.agent), or one of its threads (rt.session, 1.7)
+    let r = db
+        .query_opt("SELECT tenant, name FROM rt.agent WHERE token = $1 UNION ALL SELECT tenant, agent FROM rt.session WHERE token = $1 LIMIT 1", &[&token])
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(r.map(|r| Principal::Agent { tenant: r.get(0), agent: r.get(1) }))
 }
 
@@ -357,6 +361,7 @@ pub fn tools_for(p: &Principal) -> Vec<Value> {
                     "session": {"type": "string", "description": "adopt a session the harness already stored (a resume harness loads it on the next turn instead of opening a new one); '' forgets it"},
                     "retain": {"type": "string", "description": "all (default) | none: keep only a hash and length of its mail and no step text once a turn is done with them"},
                     "max_turn_s": {"type": "integer", "description": "its own turn ceiling, 30..86400 seconds (default: the runtime's)"},
+                    "threads": {"type": "integer", "description": "1..64: how many of its threads it works on at once, each its own conversation with its own session and history (default 1: one conversation for all its mail)"},
                     "workspace": {"type": "string", "description": "its working directory on the runtime host; only under a root the operator declared (ARUN_WORKSPACE_ROOTS). '' clears it"}}}}),
         ],
     }
@@ -492,8 +497,10 @@ async fn send_agent(db: &mut pg::Client, token: &str, a: &Value, lease_s: f64, c
     // the live turn row is locked for the send (review V1): sends within one attempt run one at a time
     let who = tx
         .query_opt(
-            "SELECT a.tenant, a.name, t.id, t.from_msg_id FROM rt.agent a JOIN rt.turn t ON t.tenant = a.tenant AND t.agent = a.name AND t.ended_at IS NULL \
-             WHERE a.token = $1 AND t.session_id = a.session_id FOR UPDATE OF t",
+            "WITH s AS (SELECT tenant, name AS agent, session_id FROM rt.agent WHERE token = $1 \
+                        UNION ALL SELECT tenant, agent, session_id FROM rt.session WHERE token = $1) \
+             SELECT s.tenant, s.agent, t.id, t.from_msg_id FROM s JOIN rt.turn t ON t.tenant = s.tenant AND t.agent = s.agent AND t.ended_at IS NULL \
+             WHERE t.session_id = s.session_id FOR UPDATE OF t",
             &[&token],
         )
         .await
@@ -713,6 +720,12 @@ async fn agent_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Value, a
     let stop = a.get("stop").and_then(Value::as_bool);
     let workspace = arg_str(a, "workspace");
     let max_turn = a.get("max_turn_s").and_then(Value::as_i64);
+    let threads = a.get("threads").and_then(Value::as_i64);
+    if let Some(n) = threads {
+        if !(1..=64).contains(&n) {
+            return Err(format!("threads {n}: expected 1..64"));
+        }
+    }
     let retain = arg_str(a, "retain");
     if let Some(r) = retain.as_deref() {
         if r != "all" && r != "none" {
@@ -821,6 +834,9 @@ async fn agent_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Value, a
     }
     if let Some(n) = max_turn {
         tx.execute("UPDATE rt.agent SET max_turn_s = $3 WHERE tenant = $1 AND name = $2", &[&tenant, &name, &(n as i32)]).await.map_err(|e| e.to_string())?;
+    }
+    if let Some(n) = threads {
+        tx.execute("UPDATE rt.agent SET threads = NULLIF($3, 1) WHERE tenant = $1 AND name = $2", &[&tenant, &name, &(n as i32)]).await.map_err(|e| e.to_string())?;
     }
     if let Some(k) = &keep {
         tx.execute("UPDATE rt.agent SET keep = $3 WHERE tenant = $1 AND name = $2", &[&tenant, &name, k]).await.map_err(|e| e.to_string())?;
@@ -1023,14 +1039,15 @@ async fn read_resource(db: &pg::Client, tenant: &str, client: &str, uri: &str) -
     match parts.as_slice() {
         ["agent", name] => {
             let r = db
-                .query_opt("SELECT charter, memory, harness, model, pool, turn_token_cap, servers, created_at, session_id IS NOT NULL, coalesce(keep, 'default'), stopped_at FROM rt.agent WHERE tenant = $1 AND name = $2", &[&tenant, name])
+                .query_opt("SELECT charter, memory, harness, model, pool, turn_token_cap, servers, created_at, session_id IS NOT NULL, coalesce(keep, 'default'), stopped_at, coalesce(threads, 1) FROM rt.agent WHERE tenant = $1 AND name = $2", &[&tenant, name])
                 .await
                 .map_err(e)?;
             Ok(r.map(|r| {
                 json!({"name": name, "charter": r.get::<_, String>(0), "memory": r.get::<_, Option<String>>(1), "harness": r.get::<_, String>(2), "model": r.get::<_, String>(3),
                        "pool": r.get::<_, String>(4), "turn_token_cap": r.get::<_, Option<i64>>(5), "servers": redact_servers(r.get::<_, Option<Value>>(6)),
                        "created_at": r.get::<_, chrono::DateTime<chrono::Utc>>(7).to_rfc3339(), "has_session": r.get::<_, bool>(8),
-                       "keep": r.get::<_, String>(9), "stopped_at": r.get::<_, Option<chrono::DateTime<chrono::Utc>>>(10).map(|t| t.to_rfc3339())})
+                       "keep": r.get::<_, String>(9), "stopped_at": r.get::<_, Option<chrono::DateTime<chrono::Utc>>>(10).map(|t| t.to_rfc3339()),
+                       "threads": r.get::<_, i32>(11)})
             }))
         }
         ["agent", name, "turns"] => {
@@ -1051,7 +1068,7 @@ async fn read_resource(db: &pg::Client, tenant: &str, client: &str, uri: &str) -
             let Ok(id) = id.parse::<i64>() else { return Ok(None) };
             let Some(t) = db
                 .query_opt(
-                    "SELECT t.id, t.harness, t.model, t.from_msg_id, t.to_msg_id, t.started_at, t.ended_at, t.stop_reason, t.tokens_in, t.tokens_out, t.error, t.agent, m.thread \
+                    "SELECT t.id, t.harness, t.model, t.from_msg_id, t.to_msg_id, t.started_at, t.ended_at, t.stop_reason, t.tokens_in, t.tokens_out, t.error, t.agent, coalesce(t.thread, m.thread) \
                      FROM rt.turn t LEFT JOIN rt.message m ON m.id = t.to_msg_id WHERE t.tenant = $1 AND t.id = $2",
                     &[&tenant, &id],
                 )

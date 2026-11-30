@@ -87,6 +87,22 @@ When the attempt count reaches `ARUN_MAX_ATTEMPTS` (default 3), or the `infra` c
 
 Nobody answered a quarantined message. The marks say so. The agent keeps waking on later mail.
 
+## Conversations (1.7)
+
+An agent with `threads` > 1 (`agent(threads=n)`, 1..64) runs a turn per thread of its mail, up to `n` at once, each in
+its own harness session with its own hub token (`rt.session`). The claim groups pending mail by `(tenant, agent,
+thread)`, thread-less mail being one more conversation, and skips a conversation that already has a live turn or an
+agent already at `n`. `rt.turn.thread` names the conversation, so every step of a turn belongs to exactly one thread.
+A fresh session's history is its own thread's only. Charter, memory and workspace are shared. Without `threads` (or
+`threads = 1`) an agent is one conversation for all its mail, as before 1.7, and only such an agent is warmed by
+`keep = forever`; an agent that runs its threads apart opens each conversation's session on its first turn.
+
+Mail that arrives for a conversation whose turn is running is put into that turn when the harness takes a follow-up
+mid-turn (it advertises `_meta.steering.supported`, as claude-agent-acp does, and serves `_session/steering`). The
+turn looks once a second; the harness answers `injected`, and the turn's `to_msg_id` grows to cover the mail, which is
+then delivered when the turn closes, exactly once. A harness without steering, or a turn already ending, leaves the
+mail for the next turn.
+
 ## The lease
 
 The `rt.turn` row with `ended_at IS NULL` is the lease. The unique index `rt_turn_live` on `(tenant, agent) WHERE ended_at IS NULL` allows one live lease per agent, so two runtimes cannot both claim the same agent.

@@ -1,5 +1,6 @@
-//! Harness processes, one per (tenant, pool, harness, model), each hosting one ACP session per agent.
-//! A session is created on an agent's first turn in that process; the agent's hub token is minted then.
+//! Harness processes, one per (tenant, pool, harness, model), each hosting one ACP session per conversation: per
+//! agent, or per (agent, thread) for an agent that runs its threads apart (rt.agent.threads > 1). A session is created on
+//! a conversation's first turn in that process; its hub token is minted then.
 
 use crate::acp::{self, Client};
 use serde::Deserialize;
@@ -91,13 +92,30 @@ pub struct ProcKey {
     pub credential: String,
 }
 
+/// The pool's name for a conversation: the agent for its one conversation, `agent␟thread` for one of its threads.
+pub fn slot(agent: &str, thread: Option<&str>) -> String {
+    match thread {
+        None => agent.to_string(),
+        Some(t) => format!("{agent}\u{1f}{t}"),
+    }
+}
+
+/// (agent, thread) of a slot.
+pub fn unslot(slot: &str) -> (&str, Option<&str>) {
+    match slot.split_once('\u{1f}') {
+        Some((a, t)) => (a, Some(t)),
+        None => (slot, None),
+    }
+}
+
 pub struct Sess {
     pub id: String,
     /// set while a prompt is in flight; a busy session is never handed to a second turn (review R5)
     pub in_flight: Arc<std::sync::atomic::AtomicBool>,
     /// the charter and history have been given (a session warmed before any mail has not had them yet)
     pub primed: Arc<std::sync::atomic::AtomicBool>,
-    pub born: std::time::Instant,
+    /// last handed to a turn or done with one: what `keep` measures idleness from
+    pub used: Arc<std::sync::Mutex<std::time::Instant>>,
 }
 
 /// A session handed to a turn (or warmed): `created` = opened by this call; `primed` = already given its charter.
@@ -106,20 +124,23 @@ pub struct Handle {
     pub sid: String,
     pub in_flight: Arc<std::sync::atomic::AtomicBool>,
     pub primed: Arc<std::sync::atomic::AtomicBool>,
+    pub used: Arc<std::sync::Mutex<std::time::Instant>>,
     pub created: bool,
 }
 
 /// One session, as the reconciler reads the pool.
 pub struct SessView {
     pub key: ProcKey,
-    pub agent: String,
+    /// the conversation's slot (`slot(agent, thread)`)
+    pub slot: String,
     pub busy: bool,
-    pub born: std::time::Instant,
+    /// how long since it was last handed to a turn or done with one
+    pub idle: std::time::Duration,
 }
 
 pub struct Proc {
     pub client: Client,
-    /// agent → its session in this process
+    /// slot (a conversation) → its session in this process
     pub sessions: Mutex<HashMap<String, Sess>>,
     /// the ephemeral home of a gateway-mode process; removed when the process is dropped
     pub home: Option<std::path::PathBuf>,
@@ -136,7 +157,7 @@ pub struct Pool {
     /// this runtime's id: stamped on gateway tokens so attribution never crosses hosts, and on rt.proc rows
     owner: String,
     dsn: String,
-    /// (tenant, agent) → the stop flag of its live turn: the reconciler raises it, the turn's fast loop fences on it
+    /// (tenant, slot) → the stop flag of its live turn: the reconciler raises it, the turn's fast loop fences on it
     pub stops: std::sync::Mutex<HashMap<(String, String), Arc<std::sync::atomic::AtomicBool>>>,
     /// (tenant, agent) whose forever session is being opened right now
     pub warming: std::sync::Mutex<std::collections::HashSet<(String, String)>>,
@@ -255,25 +276,28 @@ impl Pool {
         Ok(procs.entry(key.clone()).or_insert(p).clone())
     }
 
-    /// The agent's session in its process, created on first use. `on_create` runs (and must succeed) before a new
-    /// session is opened: that is where the token the session will present is recorded.
-    pub async fn session_with<F, Fut>(&self, key: &ProcKey, agent: &str, workspace: &str, token: &str, servers: Option<&Value>, expected: Option<&str>, on_create: F) -> acp::Result<Handle>
+    /// A conversation's session in its process, created on first use. `on_create` runs (and must succeed) before a
+    /// new session is opened: that is where the token the session will present is recorded.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn session_with<F, Fut>(&self, key: &ProcKey, agent: &str, thread: Option<&str>, workspace: &str, token: &str, servers: Option<&Value>, expected: Option<&str>, on_create: F) -> acp::Result<Handle>
     where
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = std::result::Result<(), String>>,
     {
+        let slot = slot(agent, thread);
         let p = self.proc_for(key, workspace).await?;
         {
             let mut sessions = p.sessions.lock().await;
-            if let Some(s) = sessions.get(agent) {
+            if let Some(s) = sessions.get(&slot) {
                 if s.in_flight.load(std::sync::atomic::Ordering::Acquire) {
                     return Err("session busy: a previous prompt is still in flight".into());
                 }
-                // the agent row names the session it expects (NULL after agent() changed servers/body): any other is stale
+                // the row names the session it expects (NULL after agent() changed servers/body): any other is stale
                 if expected == Some(s.id.as_str()) {
-                    return Ok(Handle { proc_: p.clone(), sid: s.id.clone(), in_flight: s.in_flight.clone(), primed: s.primed.clone(), created: false });
+                    *s.used.lock().unwrap() = std::time::Instant::now();
+                    return Ok(Handle { proc_: p.clone(), sid: s.id.clone(), in_flight: s.in_flight.clone(), primed: s.primed.clone(), used: s.used.clone(), created: false });
                 }
-                sessions.remove(agent);
+                sessions.remove(&slot);
             }
         }
         on_create().await?;
@@ -289,9 +313,10 @@ impl Pool {
                     }
                     let in_flight = Arc::new(std::sync::atomic::AtomicBool::new(false));
                     let primed = Arc::new(std::sync::atomic::AtomicBool::new(true));   // it already holds its charter and history
-                    p.sessions.lock().await.insert(agent.to_string(), Sess { id: old.to_string(), in_flight: in_flight.clone(), primed: primed.clone(), born: std::time::Instant::now() });
+                    let used = Arc::new(std::sync::Mutex::new(std::time::Instant::now()));
+                    p.sessions.lock().await.insert(slot.clone(), Sess { id: old.to_string(), in_flight: in_flight.clone(), primed: primed.clone(), used: used.clone() });
                     eprintln!("pool: {agent}: session {old} resumed (session/load)");
-                    return Ok(Handle { proc_: p.clone(), sid: old.to_string(), in_flight, primed, created: true });
+                    return Ok(Handle { proc_: p.clone(), sid: old.to_string(), in_flight, primed, used, created: true });
                 }
                 // a resume harness never opens a new session in place of the stored one: that would be amnesia with no
                 // alarm. The turn ends `held` (never an attempt); the operator restores the session or clears session_id
@@ -304,14 +329,15 @@ impl Pool {
         }
         let in_flight = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let primed = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        p.sessions.lock().await.insert(agent.to_string(), Sess { id: sid.clone(), in_flight: in_flight.clone(), primed: primed.clone(), born: std::time::Instant::now() });
-        Ok(Handle { proc_: p.clone(), sid, in_flight, primed, created: true })
+        let used = Arc::new(std::sync::Mutex::new(std::time::Instant::now()));
+        p.sessions.lock().await.insert(slot, Sess { id: sid.clone(), in_flight: in_flight.clone(), primed: primed.clone(), used: used.clone() });
+        Ok(Handle { proc_: p.clone(), sid, in_flight, primed, used, created: true })
     }
 
-    /// Forget an agent's session (after a failed turn the next one starts clean).
-    pub async fn drop_session(&self, key: &ProcKey, agent: &str) {
+    /// Forget a conversation's session (after a failed turn the next one starts clean).
+    pub async fn drop_session(&self, key: &ProcKey, slot: &str) {
         if let Some(p) = self.procs.lock().await.get(key) {
-            p.sessions.lock().await.remove(agent);
+            p.sessions.lock().await.remove(slot);
         }
     }
 
@@ -320,14 +346,14 @@ impl Pool {
         let procs: Vec<(ProcKey, Arc<Proc>)> = self.procs.lock().await.iter().map(|(k, p)| (k.clone(), p.clone())).collect();
         let mut out = Vec::new();
         for (key, p) in procs {
-            for (agent, s) in p.sessions.lock().await.iter() {
-                out.push(SessView { key: key.clone(), agent: agent.clone(), busy: s.in_flight.load(std::sync::atomic::Ordering::Acquire), born: s.born });
+            for (slot, s) in p.sessions.lock().await.iter() {
+                out.push(SessView { key: key.clone(), slot: slot.clone(), busy: s.in_flight.load(std::sync::atomic::Ordering::Acquire), idle: s.used.lock().unwrap().elapsed() });
             }
         }
         out
     }
 
-    /// Does this agent hold a session here (in any process)?
+    /// Does this agent's one conversation hold a session here (in any process)?
     pub async fn holds(&self, tenant: &str, agent: &str) -> bool {
         let procs: Vec<Arc<Proc>> = self.procs.lock().await.iter().filter(|(k, _)| k.tenant == tenant).map(|(_, p)| p.clone()).collect();
         for p in procs {
@@ -340,13 +366,13 @@ impl Pool {
 
     /// Drop a session the policy let go. The harness keeps no handle open: ACP has no session close, so its memory is
     /// freed when the process goes, which happens once no session in it is kept (reap_empty).
-    pub async fn release(&self, key: &ProcKey, agent: &str) {
+    pub async fn release(&self, key: &ProcKey, slot: &str) {
         if let Some(p) = self.procs.lock().await.get(key).cloned() {
             let mut sessions = p.sessions.lock().await;
-            if let Some(s) = sessions.get(agent) {
+            if let Some(s) = sessions.get(slot) {
                 if !s.in_flight.load(std::sync::atomic::Ordering::Acquire) {
                     p.client.forget(&s.id);
-                    sessions.remove(agent);
+                    sessions.remove(slot);
                 }
             }
         }
