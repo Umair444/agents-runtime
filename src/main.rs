@@ -138,6 +138,17 @@ const COMMANDS: &[Cmd] = &[
         env: &[DSN],
     },
     Cmd {
+        name: "database",
+        synopsis: "arun database <name>",
+        about: "create a client's own database on the runtime's server; print its DSN on stdout",
+        detail: "Idempotent: an existing database is left as it is. The DSN is ARUN_DSN with the database replaced\n  \
+                 (no password in it: the password file serves the new database as it does the runtime's).",
+        args: (1, 1),
+        flags: &[],
+        switches: &[],
+        env: &[DSN],
+    },
+    Cmd {
         name: "credential",
         synopsis: "arun credential <tenant> <name> <base_url> [daily_token_cap|-] [shared]",
         about: "store a model provider key read from stdin (never printed)",
@@ -420,6 +431,16 @@ async fn command(cmd: &str, rest: Vec<&str>, dsn: Option<String>, gateway: Optio
                 .unwrap_or_else(|e| die(&format!("client: {e}")));
             println!("{token}");
             eprintln!("arun: client {name} of tenant {tenant}: token printed above (a repeat of this command rotates it)");
+        }
+        "database" => {
+            let name = rest[0];
+            let ok = name.len() <= 63 && name.starts_with(|c: char| c.is_ascii_lowercase() || c == '_') && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+            if !ok {
+                usage_err(&format!("database: {name:?} is not a plain name (lowercase letters, digits, _; at most 63)"));
+            }
+            let created = init::ensure_database(&cfg.dsn, name).await;
+            println!("{}", pg::with_db(&cfg.dsn, name));
+            eprintln!("arun: database {name} {}; its DSN printed above", if created { "created" } else { "exists" });
         }
         "credential" => {
             let (tenant, name, base) = (rest[0], rest[1], rest[2]);

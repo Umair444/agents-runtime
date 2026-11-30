@@ -186,3 +186,9 @@ fn init_then_doctor_is_green() {
     let drop = Command::new("psql").arg(&base).args(["-XAtqc", &format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)")]).status();
     assert!(drop.map_or(false, |s| s.success()), "could not drop {db}");
 }
+
+#[test]
+fn the_installer_builds_this_version() {
+    let sh = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/install.sh")).unwrap();
+    assert!(sh.contains(&format!("\nARUN_VERSION={} ", env!("CARGO_PKG_VERSION"))), "install.sh's ARUN_VERSION differs from Cargo.toml's");
+}

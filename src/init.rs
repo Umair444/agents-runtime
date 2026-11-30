@@ -19,18 +19,8 @@ pub async fn run(dsn: String, gateway: Option<String>, force: bool) {
 
     // the database, then its schema
     let db = arun::pg::db_name(&dsn).unwrap_or_else(|e| usage_err(&format!("ARUN_DSN does not parse: {e}")));
-    let client = match arun::pg::connect(&dsn).await {
-        Ok(c) => {
-            say("database", &format!("{db} exists"));
-            c
-        }
-        Err(e) if e.code() == Some(&tokio_postgres::error::SqlState::INVALID_CATALOG_NAME) => {
-            create_db(&dsn, &db).await;
-            say("database", &format!("{db} created"));
-            arun::pg::connect(&dsn).await.unwrap_or_else(|e| die(&format!("db: {e}")))
-        }
-        Err(e) => die(&format!("db: {} (check ARUN_DSN and that Postgres is running)", crate::doctor::chain(&e))),
-    };
+    say("database", &format!("{db} {}", if ensure_database(&dsn, &db).await { "created" } else { "exists" }));
+    let client = arun::pg::connect(&dsn).await.unwrap_or_else(|e| die(&format!("db: {e}")));
     crate::migrate(&client, force).await.unwrap_or_else(|e| die(&e));
     say("schema", &format!("applied ({})", env!("CARGO_PKG_VERSION")));
 
@@ -57,20 +47,29 @@ pub async fn run(dsn: String, gateway: Option<String>, force: bool) {
         eprintln!("note: the default harnesses run `{CLAUDE_ACP}`, which is not on PATH: {CLAUDE_ACP_INSTALL}, then `arun init` again");
     }
     eprintln!("next: arun doctor                       check what init set up");
+    eprintln!("      arun database <name>              a client's own database on this server (its DSN on stdout)");
     eprintln!("      arun client <tenant> <name>       mint a client token (stdout)");
     eprintln!("      sudo install -m 644 {} /etc/systemd/system/arun.service && sudo systemctl daemon-reload && sudo systemctl enable --now arun", unit.display());
     eprintln!("      (or, in the foreground: ARUN_HOME={} arun run)", home.display());
 }
 
-async fn create_db(dsn: &str, db: &str) {
+/// Make sure database `db` exists on the server `dsn` reaches (as `dsn`'s user): true when it was created now. A
+/// missing one is created from the server's maintenance database.
+pub async fn ensure_database(dsn: &str, db: &str) -> bool {
+    match arun::pg::connect_to(dsn, db).await {
+        Ok(_) => return false,
+        Err(e) if e.code() == Some(&tokio_postgres::error::SqlState::INVALID_CATALOG_NAME) => {}
+        Err(e) => die(&format!("db: {} (check ARUN_DSN and that Postgres is running)", crate::doctor::chain(&e))),
+    }
     let mut last = String::new();
     for maint in ["postgres", "template1"] {
         match arun::pg::connect_to(dsn, maint).await {
             Ok(c) => {
                 let q = format!("CREATE DATABASE \"{}\"", db.replace('"', "\"\""));
-                return c.batch_execute(&q).await.unwrap_or_else(|e| {
-                    die(&format!("cannot create database {db}: {} (create it as a superuser: createdb {db}; then `arun init` again)", crate::doctor::chain(&e)))
+                c.batch_execute(&q).await.unwrap_or_else(|e| {
+                    die(&format!("cannot create database {db}: {} (create it as a superuser: createdb {db})", crate::doctor::chain(&e)))
                 });
+                return true;
             }
             Err(e) => last = crate::doctor::chain(&e),
         }
