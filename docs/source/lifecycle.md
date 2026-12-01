@@ -92,7 +92,8 @@ Nobody answered a quarantined message. The marks say so. The agent keeps waking 
 An agent with `threads` > 1 (`agent(threads=n)`, 1..64) runs a turn per thread of its mail, up to `n` at once, each in
 its own harness session with its own hub token (`rt.session`). The claim groups pending mail by `(tenant, agent,
 thread)`, thread-less mail being one more conversation, and skips a conversation that already has a live turn or an
-agent already at `n`. `rt.turn.thread` names the conversation, so every step of a turn belongs to exactly one thread.
+agent already at `n`. An agent's one-conversation turn (thread NULL) and its threads' turns never run at once: a raised
+`threads` takes effect once the one-conversation turn ends, and a lowered one once the threads' turns end. `rt.turn.thread` names the conversation, so every step of a turn belongs to exactly one thread.
 A fresh session's history is its own thread's only. Charter, memory and workspace are shared. Without `threads` (or
 `threads = 1`) an agent is one conversation for all its mail, as before 1.7, and only such an agent is warmed by
 `keep = forever`; an agent that runs its threads apart opens each conversation's session on its first turn. A harness
@@ -101,9 +102,14 @@ session's env, so the harness's own hooks know which thread their work belongs t
 
 Mail that arrives for a conversation whose turn is running is put into that turn when the harness takes a follow-up
 mid-turn (it advertises `_meta.steering.supported`, as claude-agent-acp does, and serves `_session/steering`). The
-dispatcher's tick (its own connection, one query while such turns run) hands each running turn its conversation's new
-mail; the turn puts it in, the harness answers `injected`, and the turn's `to_msg_id` grows to cover the mail, which is
-then delivered when the turn closes, exactly once. A harness without steering, or a turn already ending, leaves the
+dispatcher's tick (its own connection, one query while such turns run) hands each running turn its conversation's
+pending mail that no live turn was given; the turn puts it in, and on `injected` the mail is given to the turn.
+
+A turn delivers exactly the mail GIVEN to it (`rt.message.given_to`): its inbox at the claim and every follow-up put in
+mid-turn, never an id range, so an id that commits after a higher one was handed out is still handed, not skipped. Mail
+given to a live turn is no other turn's; mail given to a turn that ended without delivering it (fenced, failed) is free
+again. One case is at-least-once: the harness took a follow-up (`injected`) but the database write that gives it to the
+turn failed; the mail stays pending and the next turn sees it again (the runtime's log says so). A harness without steering, or a turn already ending, leaves the
 mail for the next turn.
 
 ## The lease

@@ -161,9 +161,9 @@ pub struct Pool {
     pub stops: std::sync::Mutex<HashMap<(String, String), Arc<std::sync::atomic::AtomicBool>>>,
     /// (tenant, agent) whose forever session is being opened right now
     pub warming: std::sync::Mutex<std::collections::HashSet<(String, String)>>,
-    /// running turns that take mail mid-turn (a steering harness): turn id → (the highest message id handed to it, where
+    /// running turns that take mail mid-turn (a steering harness): turn id → (the message ids handed to it, where
     /// the dispatcher's tick hands it more). Registered while the prompt runs (dispatch::Steering), removed when it ends.
-    pub steers: std::sync::Mutex<HashMap<i64, (i64, tokio::sync::mpsc::UnboundedSender<Vec<crate::rebuild::WireMsg>>)>>,
+    pub steers: std::sync::Mutex<HashMap<i64, (std::collections::HashSet<i64>, tokio::sync::mpsc::UnboundedSender<Vec<crate::rebuild::WireMsg>>)>>,
 }
 
 impl Pool {

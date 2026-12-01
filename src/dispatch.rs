@@ -193,13 +193,14 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
                SELECT m.tenant, m.to_agent, CASE WHEN coalesce(a.threads, 1) > 1 THEN coalesce(m.thread, '') END AS thread, \
                       min(m.id) AS lo, max(m.id) AS hi \
                FROM rt.message m JOIN rt.agent a ON a.tenant = m.tenant AND a.name = m.to_agent \
-               WHERE m.status = 'pending' GROUP BY 1, 2, 3) \
+               WHERE m.status = 'pending' AND NOT EXISTS (SELECT 1 FROM rt.turn g WHERE g.id = m.given_to AND g.ended_at IS NULL) GROUP BY 1, 2, 3) \
              SELECT a.tenant, a.name, a.harness, a.model, a.pool, i.lo, i.hi, a.turn_token_cap, a.credential, a.max_turn_s, i.thread, \
                     coalesce(a.threads, 1)::int8, (SELECT count(*) FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.ended_at IS NULL) \
              FROM inbox i JOIN rt.agent a ON a.tenant = i.tenant AND a.name = i.to_agent \
              WHERE a.stopped_at IS NULL \
                AND (a.warm_by IS NULL OR a.warm_by = $2 OR NOT EXISTS (SELECT 1 FROM rt.runtime r WHERE r.id = a.warm_by AND r.heartbeat_at > now() - make_interval(secs => $3))) \
-               AND NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND coalesce(t.thread, '') = coalesce(i.thread, '') AND t.ended_at IS NULL) \
+               AND NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.ended_at IS NULL \
+                                 AND (i.thread IS NULL OR t.thread IS NULL OR t.thread = i.thread)) \
                AND NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.stop_reason = 'infra' AND t.ended_at > now() - interval '30 seconds') \
                AND NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.stop_reason = 'held' AND t.ended_at > now() - interval '10 minutes') \
              ORDER BY i.lo LIMIT $1 FOR UPDATE OF a SKIP LOCKED",
@@ -268,6 +269,15 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
             )
             .await?
             .get(0);
+        // the turn's inbox: exactly these rows are GIVEN to it (and so delivered by it); the span is their range, for the record
+        tx.execute(
+            &format!("WITH g AS (UPDATE rt.message m SET given_to = $1 WHERE m.tenant = $2 AND m.to_agent = $3 AND m.status = 'pending' \
+                        AND m.id <= $4 AND {} AND {} RETURNING m.id) \
+                      UPDATE rt.turn SET from_msg_id = (SELECT min(id) FROM g), to_msg_id = (SELECT max(id) FROM g) WHERE id = $1 AND EXISTS (SELECT 1 FROM g)",
+                     in_conv_on("m", 5), "NOT EXISTS (SELECT 1 FROM rt.turn g WHERE g.id = m.given_to AND g.ended_at IS NULL)"),
+            &[&id, &tenant, &agent, &hi, &thread],
+        )
+        .await?;
         *n += 1;
         claims.push(Claim { turn_id: id, token_cap, key: ProcKey { tenant, pool: pname, harness, model, credential }, agent, thread, lo, hi, max_turn });
     }
@@ -320,6 +330,10 @@ async fn quarantine(tx: &tokio_postgres::Transaction<'_>, tenant: &str, agent: &
 /// The conversation filter on rt.message, its thread at parameter `$n`: all of the agent's mail (NULL), or one thread.
 fn in_conv(n: usize) -> String {
     format!("(${n}::text IS NULL OR coalesce(thread, '') = ${n})")
+}
+
+fn in_conv_on(alias: &str, n: usize) -> String {
+    format!("(${n}::text IS NULL OR coalesce({alias}.thread, '') = ${n})")
 }
 
 async fn turn(cfg: Cfg, pool: Arc<Pool>, c: Claim, _permit: OwnedSemaphorePermit) {
@@ -421,11 +435,19 @@ type TurnOk = (String, Option<Usage>, String, i32);
 /// Mid-turn mail into the running turn (the harness's steering), on the turn's own connection: `injected` grows the
 /// span to cover it. Returns whether the turn still takes mail (false once the harness says the turn is over).
 async fn put_in(db: &pg::Client, client: &crate::acp::Client, sid: &str, c: &Claim, raw: bool, new: Vec<rebuild::WireMsg>) -> bool {
-    let (lo, top) = (new[0].id, new[new.len() - 1].id);
+    let (lo, top) = (new[0].id, new.iter().map(|m| m.id).max().unwrap_or(0));
     let text = if raw { rebuild::raw(&new) } else { rebuild::prompt(&c.agent, "", None, &[], &new, false) };
     match client.steer(sid, &text).await.as_deref() {
         Ok("injected") => {
-            match db.execute("UPDATE rt.turn SET to_msg_id = greatest(to_msg_id, $2) WHERE id = $1 AND ended_at IS NULL", &[&c.turn_id, &top]).await {
+            let ids: Vec<i64> = new.iter().map(|m| m.id).collect();
+            let given = db
+                .execute(
+                    "WITH g AS (UPDATE rt.message SET given_to = $1 WHERE id = ANY($2) AND status = 'pending' RETURNING id) \
+                     UPDATE rt.turn SET to_msg_id = greatest(to_msg_id, (SELECT max(id) FROM g)) WHERE id = $1 AND ended_at IS NULL",
+                    &[&c.turn_id, &ids],
+                )
+                .await;
+            match given {
                 Ok(_) => eprintln!("turn {}: {}: messages {lo}..{top} put into the running turn", c.turn_id, c.agent),
                 // the harness has it, the record does not: it stays pending and the next turn sees it again (said, not hidden)
                 Err(e) => eprintln!("turn {}: {}: messages {lo}..{top} put in, but the span could not grow ({e}): they will come again", c.turn_id, c.agent),
@@ -450,20 +472,17 @@ fn wire_msg(r: &tokio_postgres::Row, at: usize) -> rebuild::WireMsg {
     rebuild::WireMsg { id: r.get(at), from: r.get(at + 1), thread: r.get::<_, Option<String>>(at + 2).unwrap_or_default(), reply_to: r.get(at + 3), body: r.get(at + 4) }
 }
 
-/// The span's pending mail, oldest first.
+/// The mail given to this turn at its claim, oldest first.
 async fn inbox(db: &pg::Client, c: &Claim) -> Result<Vec<rebuild::WireMsg>, pg::Error> {
     let rows = db
-        .query(
-            &format!("SELECT id, from_agent, thread, reply_to, body FROM rt.message \
-                      WHERE to_agent = $1 AND tenant = $2 AND status = 'pending' AND id BETWEEN $3 AND $4 AND {} ORDER BY id", in_conv(5)),
-            &[&c.agent, &c.key.tenant, &c.lo, &c.hi, &c.thread],
-        )
+        .query("SELECT id, from_agent, thread, reply_to, body FROM rt.message WHERE given_to = $1 AND status = 'pending' ORDER BY id", &[&c.turn_id])
         .await?;
     Ok(rows.iter().map(|r| wire_msg(r, 0)).collect())
 }
 
 /// Mid-turn mail, from the tick and its connection (one query, only while some turn here takes it): each running
-/// steering turn is handed its conversation's pending mail past what it was already handed. The turn puts it in.
+/// steering turn is handed its conversation's pending mail that no live turn was given and it was not handed already
+/// (by id, never by range: an id may commit after a higher one). The turn puts it in, and only then is it given.
 async fn hand_mid_turn(db: &pg::Client, pool: &Pool) -> Result<(), pg::Error> {
     let ids: Vec<i64> = pool.steers.lock().unwrap().keys().copied().collect();
     if ids.is_empty() {
@@ -472,7 +491,7 @@ async fn hand_mid_turn(db: &pg::Client, pool: &Pool) -> Result<(), pg::Error> {
     let rows = db
         .query(
             "SELECT t.id, m.id, m.from_agent, m.thread, m.reply_to, m.body FROM rt.turn t \
-             JOIN rt.message m ON m.tenant = t.tenant AND m.to_agent = t.agent AND m.status = 'pending' AND m.id > t.to_msg_id \
+             JOIN rt.message m ON m.tenant = t.tenant AND m.to_agent = t.agent AND m.status = 'pending' AND NOT EXISTS (SELECT 1 FROM rt.turn g WHERE g.id = m.given_to AND g.ended_at IS NULL) \
                               AND (t.thread IS NULL OR coalesce(m.thread, '') = t.thread) \
              WHERE t.id = ANY($1) AND t.ended_at IS NULL ORDER BY t.id, m.id",
             &[&ids],
@@ -485,11 +504,10 @@ async fn hand_mid_turn(db: &pg::Client, pool: &Pool) -> Result<(), pg::Error> {
     let mut steers = pool.steers.lock().unwrap();
     for (turn, msgs) in batches {
         if let Some((handed, tx)) = steers.get_mut(&turn) {
-            let fresh: Vec<_> = msgs.into_iter().filter(|m| m.id > *handed).collect();
-            if let Some(top) = fresh.last().map(|m| m.id) {
-                if tx.send(fresh).is_ok() {
-                    *handed = top;
-                }
+            let fresh: Vec<_> = msgs.into_iter().filter(|m| !handed.contains(&m.id)).collect();
+            let ids: Vec<i64> = fresh.iter().map(|m| m.id).collect();
+            if !fresh.is_empty() && tx.send(fresh).is_ok() {
+                handed.extend(ids);
             }
         }
     }
@@ -618,7 +636,7 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync:
     let (steer_tx, mut steer_rx) = mpsc::unbounded_channel::<Vec<rebuild::WireMsg>>();
     let mut steering = proc_.client.steering;
     let registered = steering.then(|| {
-        pool.steers.lock().unwrap().insert(c.turn_id, (c.hi, steer_tx));
+        pool.steers.lock().unwrap().insert(c.turn_id, (Default::default(), steer_tx));
         Steering(pool.clone(), c.turn_id)
     });
     // the collector: every ACP update, as it arrives, becomes a beat, a step row (written through, guarded by the
@@ -975,23 +993,20 @@ async fn close_ok(dsn: &str, c: &Claim, stop: &str, usage: Option<Usage>, sessio
         Some(u) => (Some(u.input), Some(u.output), Some(u.cached)),
         None => (None, None, None),
     };
-    // the span's end is the row's: mail put into the running turn mid-turn moved it past the claim's `hi`
-    let Some(hi) = tx
-        .query_opt(
-            "UPDATE rt.turn SET ended_at = now(), stop_reason = $2, tokens_in = $3, tokens_out = $4, tokens_cached = $5, session_id = $6 WHERE id = $1 AND ended_at IS NULL RETURNING to_msg_id",
+    let fenced = tx
+        .execute(
+            "UPDATE rt.turn SET ended_at = now(), stop_reason = $2, tokens_in = $3, tokens_out = $4, tokens_cached = $5, session_id = $6 WHERE id = $1 AND ended_at IS NULL",
             &[&c.turn_id, &stop, &ti, &to, &tc, &session],
         )
         .await?
-        .map(|r| r.get::<_, i64>(0))
-    else {
+        == 0;
+    if fenced {
         tx.rollback().await?;
-        return Ok(false);   // fenced
-    };
-    tx.execute(
-        &format!("UPDATE rt.message SET status = 'delivered', delivered_at = now() WHERE to_agent = $1 AND tenant = $2 AND status = 'pending' AND id BETWEEN $3 AND $4 AND {}", in_conv(5)),
-        &[&c.agent, &c.key.tenant, &c.lo, &hi, &c.thread],
-    )
-    .await?;
+        return Ok(false);
+    }
+    // exactly the mail given to it (its inbox and every follow-up put in mid-turn), never an id range
+    tx.execute("UPDATE rt.message SET status = 'delivered', delivered_at = now() WHERE given_to = $1 AND status = 'pending'", &[&c.turn_id])
+        .await?;
     tx.commit().await?;
     Ok(true)
 }

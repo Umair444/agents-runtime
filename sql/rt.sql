@@ -323,3 +323,8 @@ CREATE OR REPLACE TRIGGER agent_body_changed AFTER UPDATE OF harness, model, cre
   WHEN ((OLD.harness, OLD.model, OLD.credential, OLD.pool, OLD.servers, OLD.workspace) IS DISTINCT FROM (NEW.harness, NEW.model, NEW.credential, NEW.pool, NEW.servers, NEW.workspace))
   EXECUTE FUNCTION rt.agent_sessions_reset();
 CREATE OR REPLACE TRIGGER agent_retired AFTER DELETE ON rt.agent FOR EACH ROW EXECUTE FUNCTION rt.agent_sessions_reset();
+-- The turn a pending message was GIVEN to: its inbox at the claim, or a follow-up put into it mid-turn. A turn delivers
+-- exactly the messages given to it, never an id range (an id that commits after a higher one was handed out would fall
+-- inside a range unseen); mail given to a live turn is no other turn's, and mail given to an ended turn is free again.
+ALTER TABLE rt.message ADD COLUMN IF NOT EXISTS given_to bigint;
+CREATE INDEX IF NOT EXISTS rt_message_given ON rt.message (given_to) WHERE status = 'pending';   -- a turn's inbox, and "given to a live turn?"

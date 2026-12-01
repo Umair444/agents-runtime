@@ -47,6 +47,9 @@ pub fn with_db(dsn: &str, db: &str) -> String {
 /// The parsed DSN, with its password from the password file when it carries none (the DSNs here carry none by design).
 fn config(dsn: &str) -> Result<tokio_postgres::Config, Error> {
     let mut cfg: tokio_postgres::Config = dsn.parse()?;
+    if cfg.get_application_name().is_none() {
+        cfg.application_name("arun");                // pg_stat_activity names the runtime's own connections
+    }
     if cfg.get_password().is_none() {
         let path = match std::env::var_os("PGPASSFILE") {
             Some(p) => std::path::PathBuf::from(p),

@@ -6,6 +6,8 @@
 #   P4 an agent without `threads` is one conversation, as before 1.7: never two turns at once
 #   P5 a session is told its conversation: session_meta's {thread} is the turn's thread (what a harness's hooks read)
 #   P6 steering costs no connections: 20 live steering turns hold exactly as many as 20 live turns without steering
+#   P7 raising `threads` while the one-conversation turn runs: no thread's turn starts until it ends; one body answers
+#   P8 a lower id that commits after a higher one was put in a running turn is still put in: both delivered, once each
 # Each arm waits on a condition with a deadline that names itself.
 set -u
 cd "$(dirname "$0")/.."
@@ -17,7 +19,7 @@ until_() { local t0=$(date +%s); until eval "$1"; do [ $(( $(date +%s)-t0 )) -ge
 $BIN migrate >/dev/null
 printf '{"stub": {"argv": ["python3", "%s/lab/acp_stub.py"], "session_meta": {"conv": "{thread}"}},
         "stub-plain": {"argv": ["python3", "%s/lab/acp_stub.py"], "env": {"STUB_STEERING": "0"}}}\n' "$PWD" "$PWD" > lab/log/threads-harnesses.json
-AGENTS="'pair','capped','solo','fan','fanplain'"
+AGENTS="'pair','capped','solo','fan','fanplain','grow'"
 R=$RANDOM$RANDOM   # this run's tags: a conversation's history replays earlier runs' messages on its thread
 q "UPDATE rt.message SET status='delivered', delivered_at=now() WHERE tenant='default' AND to_agent IN ($AGENTS) AND status='pending'" >/dev/null
 (ARUN_HOME=lab ARUN_HARNESSES=lab/log/threads-harnesses.json ARUN_HUB=$HUB ARUN_SLOTS=24 ARUN_POLL_MS=100 setsid nohup $BIN run >> $LOG 2>&1 &)
@@ -79,8 +81,39 @@ done
 [ "$MAX" -le 1 ] && [ "$(q "select count(*) from rt.message where id in ($S1,$S2) and status='delivered'")" = 2 ] \
   && [ -z "$(q "select 1 from rt.turn where agent='solo' and thread is not null and to_msg_id >= $S1")" ] \
   && ok "P4 never two at once (max $MAX), both delivered, its turns name no thread" || bad "P4 one conversation (max $MAX)"
+once() { q "select count(*) from rt.step s join rt.turn t on t.id=s.turn_id where t.agent='$1' and s.content like '%$2%'"; }
+echo "=== P7 threads raised while the one conversation runs"
+tool agent '{"name":"grow","charter":"lab","harness":"stub","model":"stub","threads":1,"stop":false}' >/dev/null
+G1=$(send grow gx-a "tag=Ga$R sleep=6")
+until_ "[ -n \"\$(q \"select 1 from rt.turn where agent='grow' and from_msg_id<=$G1 and to_msg_id>=$G1 and thread is null and ended_at is null\")\" ]" 15 "grow's one-conversation turn"
+tool agent '{"name":"grow","threads":3}' >/dev/null
+G2=$(send grow gx-x "tag=Gx$R")
+TG=$(turn_of grow $G1)
+until_ "[ -n \"\$(q \"select 1 from rt.turn where id=$TG and ended_at is not null\")\" ]" 20 "the one-conversation turn to end"
+until_ "[ \"\$(q \"select status from rt.message where id=$G2\")\" = delivered ]" 15 "the x mail delivered"
+sleep 1
+EARLY=$(q "select count(*) from rt.turn x, rt.turn n where n.id=$TG and x.agent='grow' and x.thread='gx-x' and x.to_msg_id >= $G1 and x.started_at < n.ended_at")   # this run's turns only
+[ "$EARLY" = 0 ] && [ "$(once grow "Gx$R")" = 1 ] && [ "$(q "select status from rt.message where id=$G2")" = delivered ] \
+  && ok "P7 no thread's turn while the one conversation ran; the x mail answered by one body ($(once grow "Gx$R") step)" || bad "P7 (x turns started early: $EARLY, steps naming it: $(once grow "Gx$R"))"
+
+echo "=== P8 a lower id committing after a higher one, mid-turn"
+P=$(send pair tp-g "tag=P$R sleep=10")
+until_ "[ -n \"\$(q \"select 1 from rt.turn t where agent='pair' and from_msg_id<=$P and to_msg_id>=$P and ended_at is null and exists (select 1 from rt.step s where s.turn_id=t.id and s.kind='tool')\")\" ]" 15 "P's turn to be working"
+psql "$ARUN_DSN" -Atqc "BEGIN; INSERT INTO rt.message (tenant, from_agent, to_agent, thread, body) VALUES ('default','owner','pair','tp-g','tag=L$R'); SELECT pg_sleep(3); COMMIT;" >/dev/null &
+LP=$!
+until_ "[ \"\$(q \"select count(*) from pg_stat_activity where query like '%tag=L$R%' and state <> 'idle' and pid <> pg_backend_pid()\")\" != 0 ]" 5 "the slow insert to hold its id"
+H=$(send pair tp-g "tag=H$R")
+wait $LP
+L=$(q "select id from rt.message where body='tag=L$R'")
+TP=$(turn_of pair $P)
+until_ "[ -n \"\$(q \"select 1 from rt.turn where id=$TP and ended_at is not null\")\" ]" 25 "P's turn to end"
+sleep 1
+echo "  L=$L (committed second) H=$H: L $(q "select status from rt.message where id=$L"), H $(q "select status from rt.message where id=$H"); steps naming L $(once pair "L$R"), H $(once pair "H$R")"
+[ "$L" -lt "$H" ] && [ "$(q "select count(*) from rt.message where id in ($L,$H) and status='delivered'")" = 2 ] && [ "$(once pair "L$R")" = 1 ] && [ "$(once pair "H$R")" = 1 ] \
+  && ok "P8 both delivered and each put in exactly once (the late lower id was not skipped)" || bad "P8 late commit"
+
 echo "=== P6 connections: 20 live turns with steering vs 20 without"
-conns() { q "select count(*) - 1 from pg_stat_activity where datname = current_database()"; }
+conns() { q "select count(*) from pg_stat_activity where datname = current_database() and application_name = 'arun'"; }   # the runtime's own only
 fan() {   # $1 agent, $2 harness: 20 threads at once; prints the connections held while all 20 are live
   tool agent "{\"name\":\"$1\",\"charter\":\"lab\",\"harness\":\"$2\",\"model\":\"stub\",\"threads\":20,\"stop\":false}" >/dev/null
   local first=""; for i in $(seq 1 20); do m=$(send $1 "tf-$i" "tag=F$i$R sleep=8"); first=${first:-$m}; done
@@ -91,6 +124,6 @@ fan() {   # $1 agent, $2 harness: 20 threads at once; prints the connections hel
 }
 BASE=$(conns); WITH=$(fan fan stub); PLAIN=$(fan fanplain stub-plain)
 echo "  connections: idle $BASE, 20 steering turns $WITH, 20 turns without steering $PLAIN"
-[ -n "$WITH" ] && [ "$WITH" = "$PLAIN" ] && ok "P6 steering holds no connection of its own ($WITH = $PLAIN)" || bad "P6 connections (steering $WITH, plain $PLAIN)"
+[ -n "$WITH" ] && [ "$WITH" = "$PLAIN" ] && ok "P6 steering holds no connection of its own ($WITH = $PLAIN arun connections)" || bad "P6 connections (steering $WITH, plain $PLAIN)"
 echo "$([ $fails = 0 ] && echo PASS || echo FAIL): threads ($fails failing)"
 exit $fails
