@@ -5,8 +5,9 @@
 # Build rules:
 #   * Never build onto a tag a container runs: build a candidate tag, prove it on a copy of the data, then retag and
 #     recreate. The compose file has no `build:` for this reason (`compose up --build` would retag under a live server).
-#   * Everything is pinned (base by digest, AGE by commit, apt packages by version). When PGDG prunes a pinned
-#     version a fresh build fails at apt, loudly: bump the pin together with its LABEL below, never drop it.
+#   * Everything is pinned (base by digest, AGE by commit, apt packages by version). PGDG's main repo keeps only recent
+#     versions, so each stage also reads PGDG's archive (apt-archive.postgresql.org, every version ever published):
+#     a pin keeps building after main prunes it. Bump a pin only on purpose, together with its LABEL below.
 #   * AGE is never in shared_preload_libraries (a broken .so would stop the server): `LOAD 'age'` per session, and
 #     its extension in a database of its own, so a dump of any other database never depends on it.
 # One recipe: a client that ran its own copy of this file (labelled with its own prefix) keeps its running
@@ -14,12 +15,13 @@
 # provenance is not checked, since it carries no arun.pg.* labels. Its next rebuild is from this file.
 
 FROM postgres:18-bookworm@sha256:afc7e2d441324c0388fa80c3d24f733b4194a4eb7f47dd8ee2b08eb1a24a647c AS agebuild
+COPY pgdg-archive.sh /usr/local/bin/
 # the server headers are pinned to the base image's own server: headers newer than the server build an age.so that
 # fails to load ("undefined symbol: heap_datum_check", measured with 18.7 headers on an 18.6 server)
 RUN set -eux; \
-    apt-get update; \
+    /usr/local/bin/pgdg-archive.sh; \
     apt-get install -y --no-install-recommends \
-        git ca-certificates build-essential \
+        git build-essential \
         "postgresql-server-dev-18=$(dpkg-query -W -f='${Version}' postgresql-18)" \
         bison flex zlib1g-dev libreadline-dev; \
     rm -rf /var/lib/apt/lists/*
@@ -33,8 +35,9 @@ RUN set -eux; \
     make PG_CONFIG=/usr/lib/postgresql/18/bin/pg_config install
 
 FROM postgres:18-bookworm@sha256:afc7e2d441324c0388fa80c3d24f733b4194a4eb7f47dd8ee2b08eb1a24a647c
+COPY pgdg-archive.sh /usr/local/bin/
 RUN set -eux; \
-    apt-get update; \
+    /usr/local/bin/pgdg-archive.sh; \
     apt-get install -y --no-install-recommends \
         postgresql-18-pgvector=0.8.6-1.pgdg12+2 \
         postgresql-18-postgis-3=3.6.4+dfsg-2.pgdg12+1 \

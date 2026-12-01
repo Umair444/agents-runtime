@@ -73,12 +73,31 @@ export ARUN_HOME
 mkdir -p "$ARUN_HOME"; chmod 700 "$ARUN_HOME"
 
 # ── 1. dependencies ─────────────────────────────────────────────────────────────────────────────────────────────────
-for t in git curl; do have $t || fail "$t is missing: install it with your package manager (e.g. sudo apt install $t), then run this again"; done
+# What needs root is checked first and said at once: every missing piece, and the lines that install it.
+need=() fix=()
+for t in git curl; do have $t || need+=("$t"); done
+# a build (no arun $ARUN_VERSION installed yet) links with the system C toolchain; rustup does not bring one
+[ "$("$ARUN_INSTALL_ROOT/bin/arun" --version 2>/dev/null)" = "arun $ARUN_VERSION" ] || have cc || need+=("a C compiler (cc)")
+if [ ${#need[@]} -gt 0 ]; then
+  if have apt-get; then fix+=("sudo apt-get update && sudo apt-get install -y git curl build-essential")
+  else fix+=("install git, curl and a C toolchain (gcc or clang) with your package manager"); fi
+fi
 if [ -z "${ARUN_DSN:-}" ]; then
-  have docker || fail "Docker is missing (it needs root to install): https://docs.docker.com/engine/install/ , then
-    sudo usermod -aG docker \$USER   (log in again), and run this again. Or bring your own Postgres: ARUN_DSN=... ./install.sh"
-  docker info >/dev/null 2>&1 || fail "Docker is installed but this user cannot reach it: sudo systemctl enable --now docker; sudo usermod -aG docker \$USER (log in again)"
-  docker compose version >/dev/null 2>&1 || fail "the Docker Compose plugin is missing: install docker-compose-plugin with your package manager"
+  if ! have docker; then
+    need+=("Docker")
+    fix+=("curl -fsSL https://get.docker.com | sudo sh     # or https://docs.docker.com/engine/install/"
+          "sudo usermod -aG docker \$USER, then log out and in again")
+  elif ! docker info >/dev/null 2>&1; then
+    need+=("Docker access for $(id -un)")
+    fix+=("sudo systemctl enable --now docker && sudo usermod -aG docker \$USER, then log out and in again")
+  elif ! docker compose version >/dev/null 2>&1; then
+    need+=("the Docker Compose plugin"); fix+=("install docker-compose-plugin with your package manager")
+  fi
+fi
+if [ ${#need[@]} -gt 0 ]; then
+  say "missing: $(IFS=,; echo "${need[*]}" | sed 's/,/, /g'). Each needs root; run:"
+  for l in "${fix[@]}"; do printf '    %s\n' "$l" >&2; done
+  fail "then run this again. (Bringing your own Postgres instead of Docker: ARUN_DSN=postgres://user@host:port/db before bash)"
 fi
 [ -d "$ARUN_INSTALL_ROOT/bin" ] && PATH="$ARUN_INSTALL_ROOT/bin:$PATH"
 [ -x "$HOME/.cargo/bin/cargo" ] && PATH="$HOME/.cargo/bin:$PATH"
@@ -231,6 +250,9 @@ echo >&2
 "$BIN" doctor >&2 || fail "doctor found a problem (above); fix it and run this again"
 
 hub=$(sed -n 's/^ARUN_HUB=//p' "$ARUN_HOME/arun.env")
+if have claude || [ -x "$HOME/.local/bin/claude" ]; then login="run \`claude\` once and log in (or give agents a credential)."
+else login="install Claude Code (curl -fsSL https://claude.ai/install.sh | bash), run \`claude\` once and log in
+    (or give agents a credential)."; fi
 cat >&2 <<EOF
 
 arun $version is installed and its checks are green.
@@ -239,11 +261,13 @@ next:
     sudo install -m 644 $ARUN_HOME/arun.service /etc/systemd/system/arun.service
     sudo systemctl daemon-reload && sudo systemctl enable --now arun
   or in the foreground:  $BIN run
-  the Claude harness runs on this user's Claude login: run \`claude\` once and log in (or give agents a credential).
+  the Claude harness runs on this user's Claude login: $login
   a client registers itself:
     arun --version                          # the runtime is here (exit 0)
     arun database <client>                  # its own database on the runtime's server: prints its DSN
     arun client <tenant> <client>           # its token for the hub: prints it once
     hub: http://${hub:-127.0.0.1:8470}/mcp
 EOF
-case ":$ORIG_PATH:" in *":$ARUN_INSTALL_ROOT/bin:"*) ;; *) say "note: add $ARUN_INSTALL_ROOT/bin to your PATH" ;; esac
+case ":$ORIG_PATH:" in *":$ARUN_INSTALL_ROOT/bin:"*) ;; *)
+  say "arun is not on your PATH yet; add it (then open a new shell):"
+  printf '    echo '"'"'export PATH="%s/bin:$PATH"'"'"' >> ~/.bashrc\n' "$ARUN_INSTALL_ROOT" >&2 ;; esac

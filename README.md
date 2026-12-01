@@ -25,6 +25,19 @@ vocabulary of our own in either direction.
    one process per (tenant, pool, harness, model), many agent sessions each; tools over MCP back to the hub
 ```
 
+## Install
+
+On Linux (or inside WSL2), as the user who will run it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Umair444/agents-runtime/main/install.sh | bash
+```
+
+It installs Rust and Node for your user (asking first), the Postgres server in Docker, the binary, the Claude harness,
+and ends with `arun doctor` green and the next steps. It never runs sudo: what needs root (git, a C compiler, Docker)
+is printed as the lines to run. `--help` lists its settings; re-running is safe. The Quickstart below is the same by
+hand, on a Postgres of your own.
+
 ## The contract
 
 A client holds a token for a tenant. With it, the hub exposes:
