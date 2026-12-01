@@ -50,8 +50,17 @@ pub async fn run(dsn: String, set: Set, force: bool) {
     write(&env_file, &env_text(std::fs::read_to_string(&env_file).ok().as_deref(), &dsn, &set), 0o600);
     say("config", &format!("{} written (0600)", env_file.display()));
     let unit = home.join("arun.service");
-    write(&unit, &unit_text(&home, &env_file), 0o644);
-    say("unit", &format!("{} written", unit.display()));
+    let unit_ok = match unit_text(&home, &env_file, unit_user(var("ARUN_UNIT_USER"))) {
+        Ok(text) => {
+            write(&unit, &text, 0o644);
+            say("unit", &format!("{} written", unit.display()));
+            true
+        }
+        Err(why) => {
+            say("unit", &format!("NOT written: {why}"));
+            false
+        }
+    };
 
     eprintln!();
     if which(CLAUDE_ACP).is_none() {
@@ -60,7 +69,9 @@ pub async fn run(dsn: String, set: Set, force: bool) {
     eprintln!("next: arun doctor                       check what init set up");
     eprintln!("      arun database <name>              a client's own database on this server (its DSN on stdout)");
     eprintln!("      arun client <tenant> <name>       mint a client token (stdout)");
-    eprintln!("      sudo install -m 644 {} /etc/systemd/system/arun.service && sudo systemctl daemon-reload && sudo systemctl enable --now arun", unit.display());
+    if unit_ok {
+        eprintln!("      sudo install -m 644 {} /etc/systemd/system/arun.service && sudo systemctl daemon-reload && sudo systemctl enable --now arun", unit.display());
+    }
     eprintln!("      (or, in the foreground: ARUN_HOME={} arun run)", home.display());
 }
 
@@ -122,24 +133,35 @@ fn env_text(existing: Option<&str>, dsn: &str, set: &Set) -> String {
     s
 }
 
-fn unit_text(home: &Path, env_file: &Path) -> String {
-    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "arun".into());
-    // the unit runs as the account that ran init, ALWAYS named: an environment without USER/LOGNAME (env -i, cron) asks
-    // the system, so a missing variable can never yield a root unit
-    let user = var("USER").or_else(|| var("LOGNAME")).or_else(|| {
+/// The account the unit runs as: ARUN_UNIT_USER when the operator names one, else USER/LOGNAME, else the system's
+/// answer for this process. None when nothing names it.
+fn unit_user(explicit: Option<String>) -> Option<String> {
+    explicit.or_else(|| var("USER")).or_else(|| var("LOGNAME")).or_else(|| {
         std::process::Command::new("id").arg("-un").output().ok().filter(|o| o.status.success())
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|u| !u.is_empty())
-    });
-    let user = user.map(|u| format!("User={u}\n")).unwrap_or_default();
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    }).filter(|u| !u.is_empty())
+}
+
+/// The systemd unit, or why not. FAILS CLOSED: a unit that would run the runtime as root (no account named, or root
+/// itself) is refused unless the operator asked for root by name (ARUN_UNIT_USER=root): a missing line in a unit file
+/// means root, and so does `sudo arun init` beside the sudo install line.
+fn unit_text(home: &Path, env_file: &Path, user: Option<String>) -> Result<String, String> {
+    let user = match user {
+        None => return Err("no account to run it as (set ARUN_UNIT_USER=<account>)".into()),
+        Some(u) if u == "root" && var("ARUN_UNIT_USER").as_deref() != Some("root") =>
+            return Err("it would run as root (run `arun init` as the account that runs the runtime, or set ARUN_UNIT_USER)".into()),
+        Some(u) => u,
+    };
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "arun".into());
     // a server in a container starts with docker: the runtime waits for it at boot
     let after = if var("ARUN_PG_CONTAINER").is_some() { " docker.service" } else { "" };
-    format!(
+    Ok(format!(
         "[Unit]\nDescription=arun, the agents runtime\nWants=network-online.target\nAfter=network-online.target{after}\n\n\
-         [Service]\n{user}WorkingDirectory={h}\nEnvironment=ARUN_HOME={h}\nEnvironmentFile={e}\nExecStart={exe} run\n\
+         [Service]\nUser={user}\nWorkingDirectory={h}\nEnvironment=ARUN_HOME={h}\nEnvironmentFile={e}\nExecStart={exe} run\n\
          KillMode=control-group\nRestart=always\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n",
         h = home.display(),
         e = env_file.display(),
-    )
+    ))
 }
 
 /// arun's own default bodies: Claude Code over ACP, run as this user (its Claude login), with this PATH (a unit's
@@ -209,9 +231,12 @@ mod tests {
 
     #[test]
     fn the_unit_carries_no_secret() {
-        let u = unit_text(Path::new("/srv/arun"), Path::new("/srv/arun/arun.env"));
+        let u = unit_text(Path::new("/srv/arun"), Path::new("/srv/arun/arun.env"), Some("ops".into())).unwrap();
         assert!(u.contains("EnvironmentFile=/srv/arun/arun.env") && u.contains(" run\n") && u.contains("Environment=ARUN_HOME=/srv/arun\n"));
         assert!(!u.contains("ARUN_DSN"));
-        assert!(u.contains("\nUser="), "a system unit always names its account: never root by omission");
+        // the property: the unit names a NON-root account; root or nobody is refused, never written
+        assert!(u.contains("\nUser=ops\n"));
+        assert!(unit_text(Path::new("/srv/arun"), Path::new("/srv/arun/arun.env"), Some("root".into())).is_err(), "root by default: refused");
+        assert!(unit_text(Path::new("/srv/arun"), Path::new("/srv/arun/arun.env"), None).is_err(), "no account: refused");
     }
 }
