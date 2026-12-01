@@ -442,7 +442,9 @@ async fn put_in(db: &pg::Client, client: &crate::acp::Client, sid: &str, c: &Cla
             let ids: Vec<i64> = new.iter().map(|m| m.id).collect();
             let given = db
                 .execute(
-                    "WITH g AS (UPDATE rt.message SET given_to = $1 WHERE id = ANY($2) AND status = 'pending' RETURNING id) \
+                    // never mail another live turn holds (a belt: the ids come from this turn's own pick)
+                    "WITH g AS (UPDATE rt.message SET given_to = $1 WHERE id = ANY($2) AND status = 'pending' \
+                     AND NOT EXISTS (SELECT 1 FROM rt.turn g WHERE g.id = rt.message.given_to AND g.ended_at IS NULL AND g.id <> $1) RETURNING id) \
                      UPDATE rt.turn SET to_msg_id = greatest(to_msg_id, (SELECT max(id) FROM g)) WHERE id = $1 AND ended_at IS NULL",
                     &[&c.turn_id, &ids],
                 )
