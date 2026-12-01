@@ -15,18 +15,37 @@
 #   7. arun doctor     every check green, or the line saying what is not
 # It never runs sudo: a step that needs root is printed for you to run. It asks before downloading a toolchain
 # (--yes answers yes). Settings, all optional: ARUN_HOME (~/.arun), ARUN_DSN (your own server), ARUN_PG_PORT (5432),
-# ARUN_PG_CONTAINER (arun-pg), ARUN_PG_IMAGE (arun/pg:18), ARUN_PG_PROJECT (the existing container's compose project,
-# else arun-pg), ARUN_PG_DATA (an existing data dir; unset: a named volume), ARUN_REF (the tag to build), ARUN_INSTALL_ROOT (~/.cargo),
-# and any runtime setting `arun help run` lists (recorded in arun.env by `arun init`).
+# ARUN_PG_CONTAINER (arun-pg), ARUN_PG_IMAGE (arun/pg:18), ARUN_PG_PROJECT (arun-pg), ARUN_PG_DATA (an existing data
+# dir; unset: a named volume), ARUN_PG_ENV_FILE ($ARUN_HOME/pg.env: the server's password, a secret), ARUN_REF (the
+# tag to build), ARUN_INSTALL_ROOT (~/.cargo), and any runtime setting `arun config` lists.
+# Every ARUN_* setting is read as the binary reads it: the environment first, then $ARUN_HOME/arun.env (except
+# ARUN_HOME itself, and ARUN_REF / ARUN_REPO, which name what to install, not the host). So a re-run (a version bump)
+# sees the host's recorded config, never only the defaults:
+#   - ARUN_DSN set (either place): the server is yours. No container is built, started or recreated.
+#   - a container named ARUN_PG_CONTAINER exists: compose touches it only when its data, project, image and env file
+#     are the recorded ones (the data: ARUN_PG_DATA equal to the bind it runs on, or unset for its named volume).
+#     Anything else is refused with the line that fixes it: never a recreate on other (or empty) data.
 set -euo pipefail
 
-ARUN_VERSION=1.7.0                      # kept equal to Cargo.toml's (tests/cli.rs checks)
+ARUN_VERSION=1.7.1                      # kept equal to Cargo.toml's (tests/cli.rs checks)
 ARUN_REPO=${ARUN_REPO:-https://github.com/Umair444/agents-runtime}
 ARUN_REF=${ARUN_REF:-v$ARUN_VERSION}
 ARUN_HOME=${ARUN_HOME:-$HOME/.arun}
+case $ARUN_HOME in /*) ;; *) ARUN_HOME=$PWD/$ARUN_HOME ;; esac   # as the binary: relative to the current directory
+# arun's own config: what the environment leaves unset comes from arun.env (a key's first line, as the binary reads it)
+RECORDED=" " FROM_FILE=" "              # the settings the host gave (environment or arun.env), not defaults
+for k in ARUN_DSN ARUN_PG_PORT ARUN_PG_CONTAINER ARUN_PG_IMAGE ARUN_PG_PROJECT ARUN_PG_DATA ARUN_PG_ENV_FILE ARUN_GATEWAY ARUN_INSTALL_ROOT; do
+  if [ -z "${!k:-}" ] && [ -f "$ARUN_HOME/arun.env" ]; then
+    v=$(sed -n "s/^[[:space:]]*$k=//p" "$ARUN_HOME/arun.env" | head -1 | sed 's/[[:space:]]*$//')
+    [ -z "$v" ] || { printf -v "$k" '%s' "$v"; FROM_FILE="$FROM_FILE$k "; }
+  fi
+  [ -z "${!k:-}" ] || RECORDED="$RECORDED$k "
+done
+recorded() { [[ $RECORDED == *" $1 "* ]]; }
 ARUN_PG_PORT=${ARUN_PG_PORT:-5432}
 ARUN_PG_CONTAINER=${ARUN_PG_CONTAINER:-arun-pg}
 ARUN_PG_IMAGE=${ARUN_PG_IMAGE:-arun/pg:18}
+ARUN_PG_ENV_FILE=${ARUN_PG_ENV_FILE:-$ARUN_HOME/pg.env}
 ARUN_INSTALL_ROOT=${ARUN_INSTALL_ROOT:-${CARGO_HOME:-$HOME/.cargo}}
 ACP_VERSION=0.113.0                     # @agentclientprotocol/claude-agent-acp
 NODE_VERSION=22.12.0                    # used only when no node >= 20 is on PATH
@@ -96,26 +115,52 @@ say "source $SRC (arun $version)"
 
 # ── 3. database server ──────────────────────────────────────────────────────────────────────────────────────────────
 if [ -n "${ARUN_DSN:-}" ]; then
-  say "database server: yours (ARUN_DSN); no container"
+  [[ $FROM_FILE == *" ARUN_DSN "* ]] && from="$ARUN_HOME/arun.env" || from="the environment"
+  say "database server: yours (ARUN_DSN, from $from); no container is built, started or recreated"
 else
-  pgenv=$ARUN_HOME/pg.env
-  if [ ! -s "$pgenv" ]; then
+  pgenv=$ARUN_PG_ENV_FILE
+  export ARUN_PG_PORT ARUN_PG_CONTAINER ARUN_PG_IMAGE
+  [ -z "${ARUN_PG_DATA:-}" ] || export ARUN_PG_DATA
+  if [ -n "$(docker ps -aq --filter "name=^${ARUN_PG_CONTAINER}\$")" ]; then
+    # an EXISTING container: compose may touch it only when everything it renders is the host's recorded config, and
+    # the data it would mount is the data the container runs on. Anything else could recreate it on other data.
+    c=$ARUN_PG_CONTAINER
+    refuse() { fail "container $c exists, and $1. Nothing was changed. Fix: $2 (in $ARUN_HOME/arun.env), then run this again; or, if it is your server, ARUN_DSN=postgres://<user>@127.0.0.1:<port>/<db>"; }
+    label=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$c" 2>/dev/null || true)
+    image=$(docker inspect -f '{{.Config.Image}}' "$c" 2>/dev/null || true)
+    mount=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql"}}{{.Type}}|{{.Name}}|{{.Source}}{{end}}{{end}}' "$c" 2>/dev/null || true)
+    IFS='|' read -r mtype mname msource <<<"$mount" || true
+    recorded ARUN_PG_CONTAINER || refuse "ARUN_PG_CONTAINER is not recorded (a default named it)" "ARUN_PG_CONTAINER=$c"
+    recorded ARUN_PG_PROJECT   || refuse "ARUN_PG_PROJECT is not recorded" "ARUN_PG_PROJECT=${label:-<its compose project>}"
+    recorded ARUN_PG_IMAGE     || refuse "ARUN_PG_IMAGE is not recorded" "ARUN_PG_IMAGE=${image:-<its image>}"
+    [ "$label" = "$ARUN_PG_PROJECT" ] || refuse "it belongs to compose project ${label:-(none)}, not ARUN_PG_PROJECT=$ARUN_PG_PROJECT" "ARUN_PG_PROJECT=${label:-<its project>}, if it is this server"
+    [ -s "$pgenv" ] || refuse "its env file $pgenv is missing (a fresh one would hold another password)" "ARUN_PG_ENV_FILE=<the env file it was started with>"
+    want=${ARUN_PG_DATA:-}; want=${want%/}; have=${msource%/}
+    if [ -z "$mount" ]; then
+      refuse "it mounts nothing at /var/lib/postgresql (not infra/pg's layout)" "ARUN_DSN=<its DSN> to use it as your own server"
+    elif [ -n "$want" ]; then
+      [ "$mtype" = bind ] && [ "$want" = "$have" ] || refuse "ARUN_PG_DATA=$ARUN_PG_DATA but it runs on $mtype ${msource:-$mname}" "ARUN_PG_DATA=$msource"
+    else
+      [ "$mtype" = volume ] && [ "$mname" = "$c-data" ] || refuse "it runs on $mtype ${msource:-$mname} but ARUN_PG_DATA is unset (compose would start it on an EMPTY volume)" "ARUN_PG_DATA=$msource"
+    fi
+    say "database server: $c exists and runs on the recorded data (${ARUN_PG_DATA:-volume $c-data}); bringing it up as recorded"
+  else
+    ARUN_PG_PROJECT=${ARUN_PG_PROJECT:-arun-pg}
+    if (exec 3<>"/dev/tcp/127.0.0.1/$ARUN_PG_PORT") 2>/dev/null; then
+      fail "port $ARUN_PG_PORT is taken by another server: pick a free one (ARUN_PG_PORT=5433 ./install.sh) or use that server (ARUN_DSN=...)"
+    fi
+  fi
+  export ARUN_PG_PROJECT
+  if [ ! -s "$pgenv" ]; then        # a secret: created 0600 (umask binds only a new file, so any leftover goes first)
+    rm -f "$pgenv"
     (umask 077; printf 'POSTGRES_PASSWORD=%s\n' "$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')" > "$pgenv")
   fi
+  chmod 600 "$pgenv"
   pw=$(sed -n 's/^POSTGRES_PASSWORD=//p' "$pgenv")
-  # the compose project is fixed, never derived: a container this file started before keeps the project it has (until
-  # 1.7 the project followed the container's name), else arun-pg
-  : "${ARUN_PG_PROJECT:=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$ARUN_PG_CONTAINER" 2>/dev/null || true)}"
-  ARUN_PG_PROJECT=${ARUN_PG_PROJECT:-arun-pg}
-  export ARUN_PG_PORT ARUN_PG_CONTAINER ARUN_PG_IMAGE ARUN_PG_PROJECT
-  [ -z "${ARUN_PG_DATA:-}" ] || export ARUN_PG_DATA
   compose() { docker compose -f "$SRC/infra/pg/docker-compose.yml" --env-file "$pgenv" "$@"; }
   if ! docker image inspect "$ARUN_PG_IMAGE" >/dev/null 2>&1; then
     say "building $ARUN_PG_IMAGE (Postgres 18 + pgvector + PostGIS + AGE; several minutes, once)"
     docker build -q -t "$ARUN_PG_IMAGE" "$SRC/infra/pg" >/dev/null
-  fi
-  if [ -z "$(docker ps -aq --filter "name=^${ARUN_PG_CONTAINER}\$")" ] && (exec 3<>"/dev/tcp/127.0.0.1/$ARUN_PG_PORT") 2>/dev/null; then
-    fail "port $ARUN_PG_PORT is taken by another server: pick a free one (ARUN_PG_PORT=5433 ./install.sh) or use that server (ARUN_DSN=...)"
   fi
   compose up -d --quiet-pull >/dev/null 2>&1 || compose up -d
   deadline=$((SECONDS + 180))
@@ -138,9 +183,12 @@ else
   # it. `arun init` keeps these lines.
   envf=$ARUN_HOME/arun.env
   rm -f "$envf.tmp"
-  (umask 077; { grep -v -e '^ARUN_PG_CONTAINER=' -e '^ARUN_PG_IMAGE=' -e '^ARUN_PG_PROJECT=' -e '^ARUN_PG_PORT=' "$envf" 2>/dev/null || true
+  (umask 077; { grep -v -e '^ARUN_PG_CONTAINER=' -e '^ARUN_PG_IMAGE=' -e '^ARUN_PG_PROJECT=' -e '^ARUN_PG_PORT=' -e '^ARUN_PG_DATA=' \
+                 -e '^ARUN_PG_ENV_FILE=' "$envf" 2>/dev/null || true
                echo "ARUN_PG_CONTAINER=$ARUN_PG_CONTAINER"; echo "ARUN_PG_IMAGE=$ARUN_PG_IMAGE"
-               echo "ARUN_PG_PROJECT=$ARUN_PG_PROJECT"; echo "ARUN_PG_PORT=$ARUN_PG_PORT"; } > "$envf.tmp")
+               echo "ARUN_PG_PROJECT=$ARUN_PG_PROJECT"; echo "ARUN_PG_PORT=$ARUN_PG_PORT"
+               [ -z "${ARUN_PG_DATA:-}" ] || echo "ARUN_PG_DATA=$ARUN_PG_DATA"
+               [ "$ARUN_PG_ENV_FILE" = "$ARUN_HOME/pg.env" ] || echo "ARUN_PG_ENV_FILE=$ARUN_PG_ENV_FILE"; } > "$envf.tmp")
   mv "$envf.tmp" "$envf"
   say "database server $ARUN_PG_CONTAINER healthy on 127.0.0.1:$ARUN_PG_PORT (password in $pgpass; container named in $envf)"
 fi

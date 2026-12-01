@@ -1,7 +1,9 @@
 //! arun: a wire, a record, and bodies on demand for swarms of agents. The command line is `arun --help`; every
-//! command's own text (`arun help <command>`) lists the environment it reads. Configuration is the environment.
+//! command's own text (`arun help <command>`) lists the environment it reads. Configuration is the environment, then
+//! `$ARUN_HOME/arun.env` (`arun config` shows each setting and where it came from).
 //! Exit status: 0 ok, 1 a failure while running, 2 a usage or configuration error (nothing was attempted).
 
+mod config;
 mod doctor;
 mod init;
 mod pgdesign;
@@ -161,15 +163,29 @@ const COMMANDS: &[Cmd] = &[
         env: &[DSN],
     },
     Cmd {
+        name: "config",
+        synopsis: "arun config [get <KEY>]",
+        about: "the runtime's settings: each one's value and where it came from (env, arun.env, default)",
+        detail: "`arun config` lists every setting arun reads as KEY=value  # source: what it is (a password in\n  \
+                 ARUN_DSN is shown as ***). `arun config get <KEY>` prints one value on stdout, its default when\n  \
+                 nothing sets it: the way a client reads a runtime setting (the hub address, the database container,\n  \
+                 its image) instead of keeping a copy of arun's defaults. A key arun does not read: exit 2; one unset\n  \
+                 with no default (ARUN_DSN, ARUN_GATEWAY, ...): nothing on stdout, exit 1. Reads no database.",
+        args: (0, 2),
+        flags: &[],
+        switches: &[],
+        env: &[HOME, "ARUN_*                every runtime setting, from the environment, else $ARUN_HOME/arun.env"],
+    },
+    Cmd {
         name: "doctor",
         synopsis: "arun doctor",
         about: "read-only checks: database, schema, server design, harnesses, workspace roots, ports",
         detail: "Prints one ok/FAIL line per check; exits 1 if any check fails. Writes nothing.\n  \
                  The server is judged against infra/pg (compiled in): the extensions it offers at the declared versions,\n  \
                  its -c settings, loopback-only listening, and, for the runtime's own container (ARUN_PG_CONTAINER),\n  \
-                 exactly the declared port bindings, its compose project, and the image it runs (provenance from the\n  \
-                 image's arun.pg.* labels; an image without them is said to be unchecked). A fact doctor cannot\n  \
-                 observe is a `--` line saying why, never ok.",
+                 exactly the declared port bindings, the data it runs on (ARUN_PG_DATA, else its named volume), its\n  \
+                 compose project, and the image it runs (provenance from the image's arun.pg.* labels; an image\n  \
+                 without them is said to be unchecked). A fact doctor cannot observe is a `--` line saying why, never ok.",
         args: (0, 0),
         flags: &[],
         switches: &[],
@@ -184,6 +200,7 @@ const COMMANDS: &[Cmd] = &[
             "ARUN_PG_IMAGE         the image that container should run (default: infra/pg's, arun/pg:18)",
             "ARUN_PG_PROJECT       the compose project that container belongs to (default arun-pg)",
             "ARUN_PG_PORT          the declared host port; unset, the declared port is the one ARUN_DSN reaches",
+            "ARUN_PG_DATA          the data dir that container runs on (a bind); unset = its named volume <container>-data",
             "ARUN_PG_JUDGE         databases (comma-separated) whose installed extension versions are judged, not only reported",
         ],
     },
@@ -204,7 +221,8 @@ fn top_help() -> String {
     s.push_str(&format!("  {:<10} {}\n", "help", "this text, or one command's (arun help <command>)"));
     s.push_str(
         "\nOptions:\n  -h, --help     print help\n  -V, --version  print the version\n\n\
-         Configuration is the environment: `arun help <command>` lists what each command reads.\n\
+         Configuration is the environment, then $ARUN_HOME/arun.env: `arun config` shows every setting and its\n\
+         source; `arun help <command>` lists what each command reads.\n\
          Exit status: 0 ok, 1 failure, 2 usage or configuration error.\n",
     );
     s
@@ -366,15 +384,15 @@ impl Cfg {
             dispatch: dispatch::Cfg {
                 dsn,
                 workspaces: var("ARUN_WORKSPACES").map(PathBuf::from).unwrap_or_else(|| home.join("workspaces")),
-                slots: var("ARUN_SLOTS").and_then(|v| v.parse().ok()).unwrap_or(4),
-                lease: Duration::from_secs(secs("ARUN_LEASE_S", 60)),
-                max_turn: Duration::from_secs(secs("ARUN_MAX_TURN_S", 900)),
-                max_attempts: var("ARUN_MAX_ATTEMPTS").and_then(|v| v.parse().ok()).unwrap_or(3),
-                poll: Duration::from_millis(secs("ARUN_POLL_MS", 100)),
+                slots: var("ARUN_SLOTS").and_then(|v| v.parse().ok()).unwrap_or(config::DEFAULT_SLOTS),
+                lease: Duration::from_secs(secs("ARUN_LEASE_S", config::DEFAULT_LEASE_S)),
+                max_turn: Duration::from_secs(secs("ARUN_MAX_TURN_S", config::DEFAULT_MAX_TURN_S)),
+                max_attempts: var("ARUN_MAX_ATTEMPTS").and_then(|v| v.parse().ok()).unwrap_or(config::DEFAULT_MAX_ATTEMPTS),
+                poll: Duration::from_millis(secs("ARUN_POLL_MS", config::DEFAULT_POLL_MS)),
                 owner: format!("{}-{}-{}", std::fs::read_to_string("/etc/hostname").map(|h| h.trim().to_string()).unwrap_or_else(|_| "host".into()), std::process::id(), &pg::token()[..8]),
-                cancel_grace: Duration::from_secs(secs("ARUN_CANCEL_GRACE_S", 20)),
-                orphan: Duration::from_secs(secs("ARUN_ORPHAN_S", 15)),
-                keep_idle: Duration::from_secs(secs("ARUN_KEEP_IDLE_S", 900)),
+                cancel_grace: Duration::from_secs(secs("ARUN_CANCEL_GRACE_S", config::DEFAULT_CANCEL_GRACE_S)),
+                orphan: Duration::from_secs(secs("ARUN_ORPHAN_S", config::DEFAULT_ORPHAN_S)),
+                keep_idle: Duration::from_secs(secs("ARUN_KEEP_IDLE_S", config::DEFAULT_KEEP_IDLE_S)),
             },
         }
     }
@@ -431,6 +449,17 @@ fn main() {
 
 async fn command(cmd: &str, rest: Vec<&str>, dsn: Option<String>, set: init::Set, force: bool) {
     match cmd {
+        "config" => match rest.as_slice() {
+            [] => return print!("{}", config::list()),
+            ["get", k] => match config::get_one(k) {
+                Ok(v) => return println!("{v}"),
+                Err((code, m)) => {
+                    eprintln!("arun: {m}");
+                    std::process::exit(code)
+                }
+            },
+            _ => usage_err(&format!("config: expected nothing or get <KEY>\nUsage: {}", find("config").expect("listed").synopsis)),
+        },
         "doctor" => std::process::exit(doctor::run(&Cfg::from_env(var("ARUN_DSN").unwrap_or_default()), var("ARUN_DSN").is_some()).await),
         "init" => return init::run(dsn.unwrap_or_else(|| need("ARUN_DSN", cmd)), set, force).await,
         _ => {}

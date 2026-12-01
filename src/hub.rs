@@ -57,9 +57,12 @@ pub struct Hub {
     doorbell: tokio::sync::OnceCell<()>,
 }
 
+/// Sends one turn attempt may make when ARUN_TURN_SEND_CAP is unset (`arun config get ARUN_TURN_SEND_CAP`).
+pub const DEFAULT_TURN_SEND_CAP: i64 = 32;
+
 impl Hub {
     pub fn new(dsn: String, lease_s: f64, ceiling_s: f64, allow_private_servers: bool) -> Hub {
-        let send_cap = std::env::var("ARUN_TURN_SEND_CAP").ok().and_then(|v| v.parse().ok()).unwrap_or(32);
+        let send_cap = std::env::var("ARUN_TURN_SEND_CAP").ok().and_then(|v| v.parse().ok()).unwrap_or(DEFAULT_TURN_SEND_CAP);
         Hub { dsn, idle: tokio::sync::Mutex::new(Vec::new()), lease_s, ceiling_s, allow_private_servers, send_cap, sessions: Arc::default(), doorbell: tokio::sync::OnceCell::new() }
     }
 

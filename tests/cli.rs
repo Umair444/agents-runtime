@@ -33,7 +33,7 @@ fn help_on_stdout_names_every_command() {
         let o = arun(a, &[]);
         assert_eq!(o.status.code(), Some(0));
         let s = text(&o.stdout);
-        for c in ["init", "run", "hub", "gateway", "migrate", "client", "credential", "doctor", "help"] {
+        for c in ["init", "run", "hub", "gateway", "migrate", "client", "credential", "config", "doctor", "help"] {
             assert!(s.contains(&format!("\n  {c} ")), "{c} missing from help:\n{s}");
         }
     }
@@ -226,4 +226,65 @@ fn init_then_doctor_is_green() {
 fn the_installer_builds_this_version() {
     let sh = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/install.sh")).unwrap();
     assert!(sh.contains(&format!("\nARUN_VERSION={} ", env!("CARGO_PKG_VERSION"))), "install.sh's ARUN_VERSION differs from Cargo.toml's");
+}
+
+/// A home holding an arun.env with `text`, unique to this test.
+fn home_with(name: &str, text: &str) -> String {
+    let d = std::env::temp_dir().join(format!("arun-cli-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("arun.env"), text).unwrap();
+    d.to_string_lossy().into_owned()
+}
+
+#[test]
+fn config_get_reads_env_then_arun_env_then_the_default() {
+    let h = home_with("get", "# a comment\nARUN_HUB=127.0.0.1:9100\nARUN_HUB=127.0.0.1:9200\nARUN_PG_CONTAINER=srv-pg\n");
+    let get = |k: &str, env: &[(&str, &str)]| {
+        let mut e = vec![("ARUN_HOME", h.as_str())];
+        e.extend_from_slice(env);
+        let o = arun(&["config", "get", k], &e);
+        (o.status.code(), text(&o.stdout), text(&o.stderr))
+    };
+    // arun.env (its first line for a key), and what follows from it
+    assert_eq!(get("ARUN_HUB", &[]).1, "127.0.0.1:9100\n");
+    assert_eq!(get("ARUN_HUB_URL", &[]).1, "http://127.0.0.1:9100/mcp\n");
+    assert_eq!(get("ARUN_PG_CONTAINER", &[]).1, "srv-pg\n");
+    // the environment wins over arun.env
+    assert_eq!(get("ARUN_HUB", &[("ARUN_HUB", "127.0.0.1:9300")]).1, "127.0.0.1:9300\n");
+    // defaults: the runtime's own, and the database server's from infra/pg
+    assert_eq!(get("ARUN_SLOTS", &[]), (Some(0), "4\n".to_string(), String::new()));
+    assert_eq!(get("ARUN_TURN_SEND_CAP", &[]).1, "32\n");
+    assert_eq!(get("ARUN_PG_IMAGE", &[]).1, "arun/pg:18\n");
+    assert_eq!(get("ARUN_PG_PROJECT", &[]).1, "arun-pg\n");
+    assert_eq!(get("ARUN_HARNESSES", &[]).1, format!("{h}/harnesses.json\n"));
+    // unset with no default: nothing on stdout, exit 1; not a setting: exit 2
+    let (code, out, err) = get("ARUN_GATEWAY", &[]);
+    assert_eq!((code, out.as_str()), (Some(1), ""), "{err}");
+    assert!(err.contains("ARUN_GATEWAY is unset"), "{err}");
+    let (code, out, err) = get("ARUN_NOPE", &[]);
+    assert_eq!((code, out.as_str()), (Some(2), ""), "{err}");
+    // bad shapes are usage errors
+    for a in [&["config", "get"][..], &["config", "list"], &["config", "get", "A", "B"]] {
+        assert_eq!(arun(a, &[("ARUN_HOME", &h)]).status.code(), Some(2), "{a:?}");
+    }
+    let _ = std::fs::remove_dir_all(&h);
+}
+
+#[test]
+fn config_lists_every_setting_with_its_source_and_hides_a_password() {
+    let h = home_with("list", "ARUN_DSN=postgres://u:s3cret@127.0.0.1:5432/arun\nARUN_HUB=127.0.0.1:9100\n");
+    let o = arun(&["config"], &[("ARUN_HOME", &h), ("ARUN_SLOTS", "7")]);
+    assert_eq!(o.status.code(), Some(0));
+    let s = text(&o.stdout);
+    assert!(!s.contains("s3cret"), "{s}");
+    assert!(s.contains("ARUN_DSN=postgres://u:***@127.0.0.1:5432/arun  # arun.env:"), "{s}");
+    assert!(s.contains("ARUN_HUB=127.0.0.1:9100  # arun.env:"), "{s}");
+    assert!(s.contains("ARUN_SLOTS=7  # env:"), "{s}");
+    assert!(s.contains("ARUN_LEASE_S=60  # default:"), "{s}");
+    assert!(s.contains(&format!("ARUN_HOME={h}  # env:")), "{s}");
+    assert!(s.contains("# ARUN_GATEWAY unset:"), "{s}");
+    for k in ["ARUN_PG_CONTAINER", "ARUN_PG_IMAGE", "ARUN_PG_PROJECT", "ARUN_PG_PORT", "ARUN_PG_DATA", "ARUN_PG_ENV_FILE", "ARUN_WORKSPACES", "ARUN_KEEP_IDLE_S"] {
+        assert!(s.contains(&format!("{k}=")) || s.contains(&format!("# {k} unset")), "{k} missing:\n{s}");
+    }
+    let _ = std::fs::remove_dir_all(&h);
 }

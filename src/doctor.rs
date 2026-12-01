@@ -196,6 +196,10 @@ async fn server(r: &mut Report, db: &arun::pg::Client, dsn: &str) {
     r.verdict("listen", pgdesign::bindings(c, &want.ports, &published, port));
     let s = |p: &str| inspect.pointer(p).and_then(|v| v.as_str()).unwrap_or("").to_string();
     let label = |k: &str| inspect.pointer("/Config/Labels").and_then(|l| l.get(k)).and_then(|v| v.as_str()).map(str::to_string);
+    let mount = inspect.pointer("/Mounts").and_then(|v| v.as_array()).and_then(|m| m.iter().find(|m| m.get("Destination").and_then(|d| d.as_str()) == Some("/var/lib/postgresql")));
+    let field = |k: &str| mount.and_then(|m| m.get(k)).and_then(|v| v.as_str()).unwrap_or("");
+    let requested = crate::var("ARUN_PG_DATA");
+    r.verdict("data", pgdesign::data(c, requested.as_deref(), mount.map(|_| (field("Type"), field("Name"), field("Source")))));
     r.verdict("compose", pgdesign::compose_tie(c, &want.project, label("com.docker.compose.project").as_deref(), label("com.docker.compose.service").as_deref()));
     let tag = docker(&["image", "inspect", &want.image]).await.ok().and_then(|o| serde_json::from_str::<serde_json::Value>(&o).ok()).and_then(|v| v.get(0).cloned());
     let tag_id = tag.as_ref().and_then(|t| t.get("Id")).and_then(|v| v.as_str());

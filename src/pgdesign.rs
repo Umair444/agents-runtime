@@ -173,6 +173,24 @@ pub fn compose_tie(container: &str, project: &str, got_project: Option<&str>, go
     }
 }
 
+/// The runtime's own container runs on the data the config records: `requested` = ARUN_PG_DATA (None = the named
+/// volume `<container>-data`), `mount` = (type, volume name, source) of what docker mounts at /var/lib/postgresql.
+/// The same predicate install.sh applies before it lets compose touch an existing container: equal, or no.
+pub fn data(container: &str, requested: Option<&str>, mount: Option<(&str, &str, &str)>) -> Verdict {
+    let trim = |p: &str| if p.len() > 1 { p.trim_end_matches('/').to_string() } else { p.to_string() };
+    let volume = format!("{container}-data");
+    let Some((kind, name, source)) = mount else {
+        return Fail(format!("{container} mounts nothing at /var/lib/postgresql: its data is not where infra/pg puts it"));
+    };
+    match requested {
+        Some(r) if kind == "bind" && trim(r) == trim(source) => Ok(format!("{container} runs on {source}, as ARUN_PG_DATA records")),
+        Some(r) => Fail(format!("ARUN_PG_DATA is {r}, but {container} runs on {kind} {}: the config and the server disagree", if kind == "bind" { source } else { name })),
+        None if kind == "volume" && name == volume => Ok(format!("{container} runs on its named volume {volume}")),
+        None if kind == "bind" => Fail(format!("{container} runs on {source} but ARUN_PG_DATA is unset: record ARUN_PG_DATA={source} in arun.env (a re-install would otherwise start it on an empty volume)")),
+        None => Fail(format!("{container} runs on {kind} {name}, not its named volume {volume}, and ARUN_PG_DATA is unset")),
+    }
+}
+
 /// A server that is not the runtime's own container, judged from what it says of itself: the addresses it listens on
 /// (listen_addresses), the address this connection reached (inet_server_addr; None = a Unix socket) and the DSN's host.
 pub fn listening(listen_addresses: &str, server_addr: Option<&str>, dsn_host: &str) -> Verdict {
@@ -255,6 +273,20 @@ mod tests {
 
     fn none(_: &str) -> Option<String> {
         None
+    }
+
+    #[test]
+    fn the_data_is_the_recorded_data_or_a_fail() {
+        let bind = Some(("bind", "", "/srv/pg"));
+        assert!(matches!(data("c", Some("/srv/pg"), bind), Ok(_)));
+        assert!(matches!(data("c", Some("/srv/pg/"), bind), Ok(_)));
+        assert!(matches!(data("c", Some("/srv/other"), bind), Fail(_)));
+        assert!(matches!(data("c", None, bind), Fail(m) if m.contains("ARUN_PG_DATA=/srv/pg")));
+        let vol = Some(("volume", "c-data", "/var/lib/docker/volumes/c-data/_data"));
+        assert!(matches!(data("c", None, vol), Ok(_)));
+        assert!(matches!(data("c", Some("/var/lib/docker/volumes/c-data/_data"), vol), Fail(_)));
+        assert!(matches!(data("c", None, Some(("volume", "x-data", "/v"))), Fail(_)));
+        assert!(matches!(data("c", None, None), Fail(_)));
     }
 
     #[test]

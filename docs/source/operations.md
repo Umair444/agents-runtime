@@ -67,12 +67,19 @@ A credential made this way has no `client`. No client may bind it to an agent un
 
 ## Environment
 
-Configuration is the environment and nothing else. An empty variable counts as unset. A numeric variable that does not parse falls back to its default without a message.
+Configuration is the environment, then `$ARUN_HOME/arun.env`: every `ARUN_*` setting the environment leaves unset is read from that file (its first line for a key; `ARUN_HOME` itself comes only from the environment). `arun init` writes the file; `install.sh` reads it the same way. An empty variable counts as unset. A numeric variable that does not parse falls back to its default without a message.
+
+`arun config` lists every setting with its value and where it came from (`env`, `arun.env` or `default`; a password in `ARUN_DSN` shows as `***`). `arun config get <KEY>` prints one value on stdout, the default when nothing sets it. A client reads a runtime setting this way (the hub address, the database container, its image) instead of copying arun's defaults. A key arun does not read exits 2. A key that is unset and has no default (`ARUN_DSN`, `ARUN_GATEWAY`) prints nothing and exits 1.
+
+```sh
+HUB=$(arun config get ARUN_HUB_URL)          # http://127.0.0.1:8470/mcp unless the host set otherwise
+PG=$(arun config get ARUN_PG_CONTAINER)      # the database server's container
+```
 
 | variable | default | meaning |
 |---|---|---|
 | `ARUN_DSN` | none, required | Postgres connection string. If it carries no password, the runtime looks one up in `~/.pgpass` (below). |
-| `ARUN_HOME` | `.` | The runtime's own directory, resolved against the working directory. Holds `harnesses.json` and `workspaces/`. |
+| `ARUN_HOME` | `~/.arun` | The runtime's own directory, resolved against the working directory. Holds `arun.env`, `harnesses.json` and `workspaces/`. |
 | `ARUN_HARNESSES` | `<ARUN_HOME>/harnesses.json` | Path to the harness table. |
 | `ARUN_HUB` | `127.0.0.1:8470` | The address the hub binds. Unless `ARUN_HUB_URL` is set, `arun run` also hands harnesses the URL `http://<ARUN_HUB>/mcp`, so give it an address a harness can connect to, not `0.0.0.0`. |
 | `ARUN_HUB_URL` | `http://<ARUN_HUB>/mcp` | The hub URL that harnesses are given. Set it when harnesses reach the hub through another address, such as a proxy or TLS. It does not change where the hub binds. |
@@ -85,10 +92,18 @@ Configuration is the environment and nothing else. An empty variable counts as u
 | `ARUN_POLL_MS` | `100` | The inbox poll interval, in milliseconds. |
 | `ARUN_CANCEL_GRACE_S` | `20` | After `session/cancel`, how long the harness has to answer the prompt before its process is killed. |
 | `ARUN_ORPHAN_S` | `15` | A runtime whose heartbeat is older than this is dead, and its leases are orphans. A runtime writes its heartbeat every fifth of this. |
+| `ARUN_KEEP_IDLE_S` | `900` | An idle agent session is kept this long before its process is let go. |
 | `ARUN_ALLOW_PRIVATE_SERVERS` | unset | Any non-empty value, including `0`, lets a client's `servers` name loopback, link-local or private hosts. Leave it unset on a public runtime. Set it for a single-tenant lab. |
 | `ARUN_TURN_SEND_CAP` | `32` | Sends one turn attempt may make. The hub refuses the next one with `this turn has sent <n> messages, its limit; end the turn`. It counts the attempt's rows in `rt.sent`. A repeat send the hub absorbs is not counted. Read by the process that runs the hub. A value that does not parse falls back to 32. |
 | `ARUN_GATEWAY_DEBUG` | unset | Any non-empty value makes the gateway log one `gateway: debug` line per call: harness, model, path, body size, and the body's top-level keys with `model`, `stream`, `reasoning`, `include` and `text`. The prompt is not logged, unless the body is not JSON: then its first 300 bytes are. Use it when a provider rejects a harness's requests. |
 | `ARUN_HARNESS_STDERR` | unset | Any non-empty value lets a harness's stderr join the runtime's own stderr. Unset, it is discarded. |
+| `ARUN_PG_CONTAINER` | `arun-pg` | The database server's container. `install.sh` records it in `arun.env` when it starts one; `arun doctor` judges the container only when it is recorded. |
+| `ARUN_PG_IMAGE` | `arun/pg:18` | The image that container runs. |
+| `ARUN_PG_PROJECT` | `arun-pg` | That container's compose project. |
+| `ARUN_PG_PORT` | `5432` | That container's loopback port. |
+| `ARUN_PG_DATA` | unset | An existing data directory the container runs on (a bind). Unset: the named volume `<container>-data`. `arun doctor` checks it against the bind the container actually runs on. |
+| `ARUN_PG_ENV_FILE` | `<ARUN_HOME>/pg.env` | The compose env file holding the server's password (below). |
+| `ARUN_PG_JUDGE` | unset | Databases (comma-separated) whose installed extension versions `arun doctor` judges, not only reports. |
 | `ARUN_REFUSE_SUBSTR` | unset | Lab only. If set and non-empty, an agent session's `send` whose body contains this string is refused with `refused: the body contains a value this lab run forbids on the wire`. Read on every send. The lab scripts use it to test loss. Never set it in production. |
 
 Two more variables are read for the database password: `PGPASSFILE` (path to the password file) and `HOME`. A third, `ARUN_TEST_DSN`, belongs to the tests.
@@ -104,6 +119,12 @@ export ARUN_DSN=postgresql://arun@127.0.0.1:5432/arun
 ```
 
 The connection is plain TCP, with no TLS: the runtime expects its database on the same host or a trusted private link.
+
+### The database server's settings and its secret
+
+`install.sh` starts the database server only when `ARUN_DSN` is unset in both the environment and `arun.env`. When `ARUN_DSN` is set, the server is yours, and `install.sh` builds, starts and recreates no container. When a container named `ARUN_PG_CONTAINER` already exists, `install.sh` runs `docker compose` against it only if the container, project and image are recorded (in the environment or `arun.env`), its env file exists, and the data compose would mount is the data the container runs on: `ARUN_PG_DATA` equal to its bind, or unset for its named volume. Anything else is refused with the line to add to `arun.env`, and nothing is changed. A recreate on other data, or on an empty volume where initdb would run, cannot happen through `install.sh`.
+
+`pg.env` (`ARUN_PG_ENV_FILE`) holds the server's real password, `POSTGRES_PASSWORD`. It is a secret: `install.sh` creates it with mode 0600 under `umask 077` and keeps it 0600. Do not copy it into a repository, a ticket or a backup others can read. The runtime never reads it; it connects with the password in `~/.pgpass`.
 
 ### Connections
 
@@ -402,6 +423,7 @@ The lab scripts run the real thing and need `psql`, `curl`, `jq` and a model key
 | `lab/kill_test.sh` | `kill -9` of the runtime in a live turn. Prints a verdict for PDEATHSIG (harnesses die with the runtime), ORPHAN (the lease ends by owner staleness), RETRY (the span re-runs) and ONCE (one reply row). It also shows the known loss: after a kill between a receipt and an answer, the answer is lost. That case is not detectable today. |
 | `lab/gateway_test.sh` | The gateway on real harnesses. Stores the key from `OPENAI_API_KEY` as a shared credential, then starts the runtime with `ARUN_GATEWAY` and no provider key in its environment. Arm A: opencode answers, its calls are `rt.call` rows attributed to the turn, and its process environment holds the gateway token and no key. Arm B: the same for codex. Arm C: `turn_token_cap` 1500 on a task needing several calls; the gateway answers 402 and the turn ends `budget`. Arm D: a client MCP server attached by `agent(servers=...)`, which you run yourself on the address the script names. The script prints each arm's rows and counts; it does not assert them. It needs `lab/harnesses.json` with `gateway` mappings. |
 | `lab/proc_sweep_test.sh` | A dead runtime's idle harness process. A turn ends and the codex process stays warm. The runtime is killed with SIGKILL, which takes the wrapper and leaves the binary alive. A successor starts, and within the orphan window the group is gone, its gateway token is revoked and no `rt.proc` row remains for the dead owner. It prints SWEPT or STILL ALIVE. It uses a credential named `openai` that is already stored. |
+| `lab/install_test.sh` | `install.sh`'s database step against a fake `docker` that records every call; needs no daemon, network or root. `ARUN_DSN` in `arun.env`: not one docker call. An existing bind-mounted container with `ARUN_PG_DATA` unset, a different path, or the project unrecorded: refused, no compose. `ARUN_PG_DATA` equal to the bind, or a recorded container on its named volume: compose runs. A fresh host: build and compose; `pg.env` is 0600. |
 | `lab/quarantine_test.sh` | A poison span, run with a short lease and ceiling and a command that outlives both: three `expired` attempts, then `quarantined`, the message marked `delivery.quarantined`, and a message from `arun` to the sender. |
 
 ## CI
