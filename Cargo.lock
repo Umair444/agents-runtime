@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "arun"
-version = "1.7.2"
+version = "1.7.3"
 dependencies = [
  "bytes",
  "chrono",
