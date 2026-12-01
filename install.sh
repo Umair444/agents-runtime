@@ -28,7 +28,7 @@
 #     that fixes it: never a recreate. A re-run never builds or upgrades an existing server's image.
 set -euo pipefail
 
-ARUN_VERSION=1.7.1                      # kept equal to Cargo.toml's (tests/cli.rs checks)
+ARUN_VERSION=1.7.2                      # kept equal to Cargo.toml's (tests/cli.rs checks)
 ARUN_REPO=${ARUN_REPO:-https://github.com/Umair444/agents-runtime}
 ARUN_REF=${ARUN_REF:-v$ARUN_VERSION}
 ARUN_HOME=${ARUN_HOME:-$HOME/.arun}

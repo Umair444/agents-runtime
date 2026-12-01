@@ -124,9 +124,17 @@ fn env_text(existing: Option<&str>, dsn: &str, set: &Set) -> String {
 
 fn unit_text(home: &Path, env_file: &Path) -> String {
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "arun".into());
-    let user = var("USER").or_else(|| var("LOGNAME")).map(|u| format!("User={u}\n")).unwrap_or_default();
+    // the unit runs as the account that ran init, ALWAYS named: an environment without USER/LOGNAME (env -i, cron) asks
+    // the system, so a missing variable can never yield a root unit
+    let user = var("USER").or_else(|| var("LOGNAME")).or_else(|| {
+        std::process::Command::new("id").arg("-un").output().ok().filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|u| !u.is_empty())
+    });
+    let user = user.map(|u| format!("User={u}\n")).unwrap_or_default();
+    // a server in a container starts with docker: the runtime waits for it at boot
+    let after = if var("ARUN_PG_CONTAINER").is_some() { " docker.service" } else { "" };
     format!(
-        "[Unit]\nDescription=arun, the agents runtime\nWants=network-online.target\nAfter=network-online.target\n\n\
+        "[Unit]\nDescription=arun, the agents runtime\nWants=network-online.target\nAfter=network-online.target{after}\n\n\
          [Service]\n{user}WorkingDirectory={h}\nEnvironment=ARUN_HOME={h}\nEnvironmentFile={e}\nExecStart={exe} run\n\
          KillMode=control-group\nRestart=always\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n",
         h = home.display(),
@@ -204,5 +212,6 @@ mod tests {
         let u = unit_text(Path::new("/srv/arun"), Path::new("/srv/arun/arun.env"));
         assert!(u.contains("EnvironmentFile=/srv/arun/arun.env") && u.contains(" run\n") && u.contains("Environment=ARUN_HOME=/srv/arun\n"));
         assert!(!u.contains("ARUN_DSN"));
+        assert!(u.contains("\nUser="), "a system unit always names its account: never root by omission");
     }
 }
