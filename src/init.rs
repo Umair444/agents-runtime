@@ -13,7 +13,18 @@ use std::path::{Path, PathBuf};
 pub const CLAUDE_ACP: &str = "claude-agent-acp";
 pub const CLAUDE_ACP_INSTALL: &str = "npm install -g @agentclientprotocol/claude-agent-acp";
 
-pub async fn run(dsn: String, gateway: Option<String>, force: bool) {
+/// The settings `arun init` records in arun.env because a flag gave them.
+#[derive(Default)]
+pub struct Set {
+    pub gateway: Option<String>,
+    pub hub: Option<String>,
+    pub workspace_roots: Option<String>,
+}
+
+pub async fn run(dsn: String, set: Set, force: bool) {
+    if let Some(bad) = set.workspace_roots.as_deref().and_then(|r| r.split(':').find(|d| !d.starts_with('/') || d.len() < 2)) {
+        usage_err(&format!("--workspace-roots: '{bad}' is not an absolute directory below / (':'-separated absolute paths)"));
+    }
     let home = home();
     let say = |what: &str, msg: &str| eprintln!("arun init: {what:<10} {msg}");
 
@@ -36,7 +47,7 @@ pub async fn run(dsn: String, gateway: Option<String>, force: bool) {
         say("harnesses", &format!("{} written", harnesses.display()));
     }
     let env_file = home.join(ENV_FILE);
-    write(&env_file, &env_text(std::fs::read_to_string(&env_file).ok().as_deref(), &dsn, gateway.as_deref()), 0o600);
+    write(&env_file, &env_text(std::fs::read_to_string(&env_file).ok().as_deref(), &dsn, &set), 0o600);
     say("config", &format!("{} written (0600)", env_file.display()));
     let unit = home.join("arun.service");
     write(&unit, &unit_text(&home, &env_file), 0o644);
@@ -93,13 +104,16 @@ fn write(p: &Path, text: &str, mode: u32) {
     r.and_then(|_| std::fs::rename(&tmp, p)).unwrap_or_else(|e| die(&format!("{}: {e}", p.display())));
 }
 
-/// The environment file: its existing lines, with ARUN_DSN and what a flag set (ARUN_GATEWAY) put in. Nothing is copied
-/// from the environment: a setting reaches this file by a flag, or by the operator editing it.
-fn env_text(existing: Option<&str>, dsn: &str, gateway: Option<&str>) -> String {
+/// The environment file: its existing lines, with ARUN_DSN and what a flag set (ARUN_GATEWAY, ARUN_HUB,
+/// ARUN_WORKSPACE_ROOTS) put in. Nothing is copied from the environment: a setting reaches this file by a flag, or by
+/// the operator editing it.
+fn env_text(existing: Option<&str>, dsn: &str, set: &Set) -> String {
     let mut vars: std::collections::BTreeMap<String, String> = existing.map(crate::env_lines).unwrap_or_default().into_iter().collect();
     vars.insert("ARUN_DSN".into(), dsn.into());
-    if let Some(g) = gateway {
-        vars.insert("ARUN_GATEWAY".into(), g.into());
+    for (k, v) in [("ARUN_GATEWAY", &set.gateway), ("ARUN_HUB", &set.hub), ("ARUN_WORKSPACE_ROOTS", &set.workspace_roots)] {
+        if let Some(v) = v {
+            vars.insert(k.into(), v.clone());
+        }
     }
     let mut s = String::from("# arun's configuration (`arun init` keeps your lines; `arun help run` lists the settings). The environment wins over this file.\n");
     for (k, v) in vars {
@@ -175,10 +189,14 @@ mod tests {
 
     #[test]
     fn the_env_file_keeps_its_lines_and_takes_only_flags() {
-        let t = env_text(Some("# c\nARUN_SLOTS=8\nARUN_DSN=old\n"), "new", Some("127.0.0.1:8480"));
+        let set = Set { gateway: Some("127.0.0.1:8480".into()), hub: Some("127.0.0.1:8571".into()), workspace_roots: Some("/srv/a:/srv/b".into()) };
+        let t = env_text(Some("# c\nARUN_SLOTS=8\nARUN_DSN=old\nARUN_HUB=127.0.0.1:1\n"), "new", &set);
         assert!(t.contains("ARUN_SLOTS=8\n") && t.contains("ARUN_DSN=new\n") && t.contains("ARUN_GATEWAY=127.0.0.1:8480\n") && !t.contains("old"));
-        let t = env_text(None, "d", None);
-        assert_eq!(t.lines().filter(|l| !l.starts_with('#')).collect::<Vec<_>>(), ["ARUN_DSN=d"], "no gateway unless a flag says so");
+        assert!(t.contains("ARUN_HUB=127.0.0.1:8571\n") && !t.contains("127.0.0.1:1\n") && t.contains("ARUN_WORKSPACE_ROOTS=/srv/a:/srv/b\n"));
+        let t = env_text(Some("ARUN_HUB=127.0.0.1:1\n"), "d", &Set::default());
+        assert!(t.contains("ARUN_HUB=127.0.0.1:1\n"), "a line no flag names is kept");
+        let t = env_text(None, "d", &Set::default());
+        assert_eq!(t.lines().filter(|l| !l.starts_with('#')).collect::<Vec<_>>(), ["ARUN_DSN=d"], "nothing unless a flag says so");
     }
 
     #[test]

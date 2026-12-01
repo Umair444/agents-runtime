@@ -4,6 +4,7 @@
 
 mod doctor;
 mod init;
+mod pgdesign;
 
 use arun::{dispatch, gateway, hub, pg, pool};
 use std::collections::HashMap;
@@ -53,16 +54,17 @@ const HARNESSES: &str = "ARUN_HARNESSES        the harnesses file (default $ARUN
 const COMMANDS: &[Cmd] = &[
     Cmd {
         name: "init",
-        synopsis: "arun init [--dsn <dsn>] [--gateway <addr>] [--force]",
+        synopsis: "arun init [--dsn <dsn>] [--gateway <addr>] [--hub <addr>] [--workspace-roots <dir:dir>] [--force]",
         about: "set this host up: database, schema, harnesses, config, systemd unit (idempotent)",
         detail: "Creates the database when missing (through the server's maintenance database), applies the schema,\n  \
                  and writes into ARUN_HOME: harnesses.json (a default, kept if present), arun.env (0600) and\n  \
                  arun.service, whose install command it prints. Never runs sudo.\n  \
-                 arun.env holds ARUN_DSN and only what a flag sets (--gateway: ARUN_GATEWAY), keeping its other lines;\n  \
-                 nothing else is copied from the environment. --dsn overrides ARUN_DSN (prefer the variable: a\n  \
+                 arun.env holds ARUN_DSN and only what a flag sets (--gateway: ARUN_GATEWAY, --hub: ARUN_HUB,\n  \
+                 --workspace-roots: ARUN_WORKSPACE_ROOTS, ':'-separated absolute directories), keeping its other\n  \
+                 lines; nothing else is copied from the environment. --dsn overrides ARUN_DSN (prefer the variable: a\n  \
                  command line is visible to other users). --force: as for `arun migrate`.",
         args: (0, 0),
-        flags: &["--dsn", "--gateway"],
+        flags: &["--dsn", "--gateway", "--hub", "--workspace-roots"],
         switches: &["--force"],
         env: &[DSN, HOME, HARNESSES],
     },
@@ -161,12 +163,24 @@ const COMMANDS: &[Cmd] = &[
     Cmd {
         name: "doctor",
         synopsis: "arun doctor",
-        about: "read-only checks: database, schema, harnesses, ports",
-        detail: "Prints one ok/FAIL line per check; exits 1 if any check fails. Writes nothing.",
+        about: "read-only checks: database, schema, server design, harnesses, workspace roots, ports",
+        detail: "Prints one ok/FAIL line per check; exits 1 if any check fails. Writes nothing.\n  \
+                 The server is judged against infra/pg (compiled in): the extensions it offers at the declared versions,\n  \
+                 its -c settings, loopback-only listening, and, for the runtime's own container (ARUN_PG_CONTAINER),\n  \
+                 the image it runs. A fact doctor cannot observe is a `--` line saying why, never ok.",
         args: (0, 0),
         flags: &[],
         switches: &[],
-        env: &[DSN, HOME, HARNESSES, HUB, "ARUN_GATEWAY          gateway address to check; unset = no gateway"],
+        env: &[
+            DSN,
+            HOME,
+            HARNESSES,
+            HUB,
+            "ARUN_GATEWAY          gateway address to check; unset = no gateway",
+            ROOTS,
+            "ARUN_PG_CONTAINER     the runtime's own database container (install.sh records it); unset = not judged by docker",
+            "ARUN_PG_IMAGE         the image that container should run (default: infra/pg's, arun/pg:18)",
+        ],
     },
 ];
 
@@ -404,15 +418,16 @@ fn main() {
     }
     load_env_file(&home());
     let flag = |f: &str| flags.iter().find(|(k, _)| *k == f).map(|(_, v)| v.to_string());
-    let (dsn, gateway, force) = (flag("--dsn"), flag("--gateway"), flag("--force").is_some());
+    let (dsn, force) = (flag("--dsn"), flag("--force").is_some());
+    let set = init::Set { gateway: flag("--gateway"), hub: flag("--hub"), workspace_roots: flag("--workspace-roots") };
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap_or_else(|e| die(&format!("runtime: {e}")));
-    rt.block_on(command(cmd, rest, dsn, gateway, force));
+    rt.block_on(command(cmd, rest, dsn, set, force));
 }
 
-async fn command(cmd: &str, rest: Vec<&str>, dsn: Option<String>, gateway: Option<String>, force: bool) {
+async fn command(cmd: &str, rest: Vec<&str>, dsn: Option<String>, set: init::Set, force: bool) {
     match cmd {
         "doctor" => std::process::exit(doctor::run(&Cfg::from_env(var("ARUN_DSN").unwrap_or_default()), var("ARUN_DSN").is_some()).await),
-        "init" => return init::run(dsn.unwrap_or_else(|| need("ARUN_DSN", cmd)), gateway, force).await,
+        "init" => return init::run(dsn.unwrap_or_else(|| need("ARUN_DSN", cmd)), set, force).await,
         _ => {}
     }
     let cfg = Cfg::from_env(need("ARUN_DSN", cmd));
@@ -551,6 +566,8 @@ mod tests {
         assert_eq!(p(&["migrate", "--force"]), Action::Run("migrate", vec![], vec![("--force", "")]));
         assert!(matches!(p(&["migrate", "--force=yes"]), Action::Usage(_)));
         assert_eq!(p(&["init", "--gateway", "127.0.0.1:8480"]), Action::Run("init", vec![], vec![("--gateway", "127.0.0.1:8480")]));
+        assert_eq!(p(&["init", "--hub", "127.0.0.1:9", "--workspace-roots=/a:/b"]), Action::Run("init", vec![], vec![("--hub", "127.0.0.1:9"), ("--workspace-roots", "/a:/b")]));
+        assert!(matches!(p(&["run", "--hub", "x"]), Action::Usage(_)), "--hub is init's alone (run reads ARUN_HUB)");
     }
 
     #[test]

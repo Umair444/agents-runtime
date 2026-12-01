@@ -128,7 +128,14 @@ else
   fi
   chmod 600 "$pgpass"
   export ARUN_DSN="postgres://arun@127.0.0.1:$ARUN_PG_PORT/arun"
-  say "database server $ARUN_PG_CONTAINER healthy on 127.0.0.1:$ARUN_PG_PORT (password in $pgpass)"
+  # the container is the runtime's own: arun.env names it (and its image), so `arun doctor` judges it and a client finds
+  # it. `arun init` keeps these lines.
+  envf=$ARUN_HOME/arun.env
+  rm -f "$envf.tmp"
+  (umask 077; { grep -v -e '^ARUN_PG_CONTAINER=' -e '^ARUN_PG_IMAGE=' "$envf" 2>/dev/null || true
+               echo "ARUN_PG_CONTAINER=$ARUN_PG_CONTAINER"; echo "ARUN_PG_IMAGE=$ARUN_PG_IMAGE"; } > "$envf.tmp")
+  mv "$envf.tmp" "$envf"
+  say "database server $ARUN_PG_CONTAINER healthy on 127.0.0.1:$ARUN_PG_PORT (password in $pgpass; container named in $envf)"
 fi
 
 # ── 4. arun ─────────────────────────────────────────────────────────────────────────────────────────────────────────

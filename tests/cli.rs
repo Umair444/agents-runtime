@@ -123,7 +123,10 @@ fn init_then_doctor_is_green() {
 
     let run = |args: &[&str], with_dsn: bool| {
         let mut c = Command::new(env!("CARGO_BIN_EXE_arun"));
-        c.args(args).env_remove("ARUN_DSN").env_remove("ARUN_HARNESSES").envs(env);
+        c.args(args).envs(env);
+        for k in ["ARUN_DSN", "ARUN_HARNESSES", "ARUN_WORKSPACE_ROOTS", "ARUN_PG_CONTAINER", "ARUN_PG_IMAGE"] {
+            c.env_remove(k);
+        }
         if with_dsn {
             c.env("ARUN_DSN", &dsn);
         }
@@ -141,17 +144,49 @@ fn init_then_doctor_is_green() {
     assert!(file.contains("ARUN_GATEWAY=127.0.0.1:0\n") && file.contains("ARUN_DSN="), "the flag and the DSN are recorded");
     assert!(!file.contains("ARUN_HUB"), "the shell's ARUN_HUB is not copied: {file}");
 
-    // again, the DSN now coming from arun.env alone: nothing is re-created, the harnesses file is kept
-    let again = run(&["init"], false);
+    // again, the DSN now coming from arun.env alone: nothing is re-created, the harnesses file is kept; the hub and
+    // the workspace roots a client passes are recorded
+    let (w1, w2) = (home.join("w1"), home.join("w2"));
+    std::fs::create_dir_all(&w1).unwrap();
+    std::fs::create_dir_all(&w2).unwrap();
+    let roots = format!("{}:{}", w1.display(), w2.display());
+    let again = run(&["init", "--hub", "127.0.0.1:0", "--workspace-roots", &roots], false);
     let e = text(&again.stderr);
     assert_eq!(again.status.code(), Some(0), "{e}");
     assert!(e.contains(&format!("{db} exists")) && e.contains("harnesses.json kept"), "{e}");
+    let file = std::fs::read_to_string(home.join("arun.env")).unwrap();
+    assert!(file.contains("ARUN_HUB=127.0.0.1:0\n") && file.contains(&format!("ARUN_WORKSPACE_ROOTS={roots}\n")) && file.contains("ARUN_GATEWAY="), "{file}");
+    let bad = run(&["init", "--workspace-roots", "relative:/x"], false);
+    assert_eq!(bad.status.code(), Some(2), "a relative root is a usage error: {}", text(&bad.stderr));
 
     let doc = run(&["doctor"], false);
     let out = text(&doc.stdout);
     assert_eq!(doc.status.code(), Some(0), "{out}");
     assert!(out.contains("ok    schema") && out.contains("ok    harness   claude:") && out.contains("ok    config"), "{out}");
     assert!(out.lines().any(|l| l.starts_with("ok    config") && l.contains("supplies ARUN_DSN")), "{out}");
+    for w in [&w1, &w2] {
+        assert!(out.contains(&format!("ok    roots     {}\n", w.display())), "{out}");
+    }
+    // the server against infra/pg (ARUN_TEST_DSN is a server of that design): its extensions and settings are judged;
+    // with no ARUN_PG_CONTAINER the image is not, and says so
+    for ext in ["vector", "postgis", "age"] {
+        assert!(out.lines().any(|l| l.starts_with(&format!("ok    ext       {ext} "))), "{ext}: {out}");
+    }
+    assert!(out.contains("ok    setting   max_connections=300 "), "{out}");
+    assert!(out.lines().any(|l| l.starts_with("--    image     not checked: ARUN_PG_CONTAINER is unset")), "{out}");
+    assert!(out.lines().any(|l| l.contains("listen")), "{out}");
+    eprintln!("doctor on the test server:\n{out}");
+    // a container doctor cannot inspect is "not checked", never ok; a missing root fails
+    let mut c = Command::new(env!("CARGO_BIN_EXE_arun"));
+    c.arg("doctor").envs(env).env_remove("ARUN_HARNESSES").env("ARUN_PG_CONTAINER", "arun-doctor-test-no-such-container");
+    c.env("ARUN_WORKSPACE_ROOTS", format!("{roots}:{}/missing", home.display()));
+    let o = c.output().unwrap();
+    let out = text(&o.stdout);
+    assert_eq!(o.status.code(), Some(1), "{out}");
+    for what in ["listen", "image"] {
+        assert!(out.lines().any(|l| l.starts_with(&format!("--    {what:<9} not checked: docker inspect arun-doctor-test-no-such-container"))), "{what}: {out}");
+    }
+    assert!(out.contains(&format!("FAIL  roots     {}/missing: no such directory", home.display())), "{out}");
 
     // the recorded version against this binary's: older, newer, then `arun migrate` records this one again
     let psql = |sql: &str| assert!(Command::new("psql").arg(&dsn).args(["-wXAtqc", sql]).stdin(std::process::Stdio::null()).status().unwrap().success());
