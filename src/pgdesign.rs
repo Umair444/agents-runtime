@@ -266,7 +266,7 @@ mod tests {
         assert_eq!(d.settings, [("max_connections".to_string(), "300".to_string())]);
         assert_eq!(d.ports, [("127.0.0.1".to_string(), "5432".to_string())]);
         assert_eq!((d.image.as_str(), d.container.as_str(), d.project.as_str()), ("arun/pg:18", "arun-pg", "arun-pg"));
-        // a client's existing server (astryx's genesis-pg): every name it already has is an override, none is derived
+        // a client's existing server (e.g. a container named client-pg): every name it already has is an override, none is derived
         let over = |k: &str| match k {
             "ARUN_PG_IMAGE" => Some("x/pg:1".to_string()),
             "ARUN_PG_CONTAINER" => Some("c1".to_string()),
@@ -355,8 +355,8 @@ mod tests {
 
     #[test]
     fn compose_tie_verdicts() {
-        assert!(matches!(compose_tie("genesis-pg", "pg", Some("pg"), Some("pg")), Ok(_)));
-        assert!(matches!(compose_tie("genesis-pg", "arun-pg", Some("pg"), Some("pg")), Fail(m) if m.contains("ARUN_PG_PROJECT=pg")));
+        assert!(matches!(compose_tie("client-pg", "pg", Some("pg"), Some("pg")), Ok(_)));
+        assert!(matches!(compose_tie("client-pg", "arun-pg", Some("pg"), Some("pg")), Fail(m) if m.contains("ARUN_PG_PROJECT=pg")));
         assert!(matches!(compose_tie("c", "p", None, None), Fail(m) if m.contains("not started by docker compose")));
         assert!(matches!(compose_tie("c", "p", Some("p"), Some("db")), Fail(m) if m.contains("service db")));
         assert!(matches!(compose_tie("c", "p", Some("p"), None), Fail(m) if m.contains("no service label")));
@@ -364,8 +364,8 @@ mod tests {
 
     #[test]
     fn judged_verdicts() {
-        assert!(matches!(judged("age", "1.8.0", "astryx", "1.8.0"), Ok(_)));
-        assert!(matches!(judged("vector", "0.8.6", "astryx", "0.8.4"), Fail(m) if m.contains("astryx is 0.8.4")));
+        assert!(matches!(judged("age", "1.8.0", "clientdb", "1.8.0"), Ok(_)));
+        assert!(matches!(judged("vector", "0.8.6", "clientdb", "0.8.4"), Fail(m) if m.contains("clientdb is 0.8.4")));
     }
 
     #[test]
@@ -392,13 +392,13 @@ mod tests {
         assert!(matches!(provenance("a/pg:18", &want, &want), Ok(_)));
         assert!(matches!(provenance("a/pg:18", &want, &v(&[("age", "1.7.0"), ("vector", "0.8.6")])), Fail(m) if m.contains("age 1.7.0")));
         assert!(matches!(provenance("a/pg:18", &want, &v(&[("vector", "0.8.6")])), Fail(m) if m.contains("age unlabelled")));
-        // another recipe (no arun.pg.* labels, such as astryx's org.astryx.pg.*): never ok, said to be unchecked
+        // another recipe (no arun.pg.* labels, such as a client's own prefix): never ok, said to be unchecked
         assert!(matches!(provenance("a/pg:18", &want, &[]), NotChecked(m) if m.contains("no arun.pg.* labels")));
     }
 
     #[test]
     fn image_labels_are_read_by_their_prefix() {
-        let l: serde_json::Value = serde_json::json!({"arun.pg.age_version": "1.8.0", "org.astryx.pg.vector_version": "0.8.6",
+        let l: serde_json::Value = serde_json::json!({"arun.pg.age_version": "1.8.0", "org.client.pg.vector_version": "0.8.6",
                                                      "arun.pg.vector_version": "0.8.6", "maintainer": "x"});
         assert_eq!(labels(l.as_object().unwrap()), [("age".to_string(), "1.8.0".to_string()), ("vector".to_string(), "0.8.6".to_string())]);
     }

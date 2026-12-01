@@ -34,7 +34,7 @@ fn head(id: i64, from: &str, to: Option<&str>, thread: &str, reply_to: Option<i6
     h
 }
 
-/// `raw` framing: the bodies alone, in order, for a client whose messages already carry their own envelope (an astryx
+/// `raw` framing: the bodies alone, in order, for a client whose messages already carry their own envelope (a
 /// resident's wakes are rendered <channel> tags; its charter is its home's CLAUDE.md). No runtime ids or senders beside them.
 pub fn raw(msgs: &[WireMsg]) -> String {
     msgs.iter().map(|m| m.body.trim_end()).collect::<Vec<_>>().join("\n\n")
