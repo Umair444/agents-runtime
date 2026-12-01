@@ -39,6 +39,18 @@ pub struct Cfg {
     pub orphan: Duration,
     /// an agent with no `keep` of its own stays warm this long after its last turn (ARUN_KEEP_IDLE_S)
     pub keep_idle: Duration,
+    /// how many turns one tenant may run at once unless rt.tenant says otherwise (ARUN_TENANT_SLOTS; 0 = no limit)
+    pub tenant_slots: i64,
+}
+
+/// An agent's workspace when it names none: `workspaces/<agent>` for the `default` tenant (as ever), and
+/// `workspaces/<tenant>/<agent>` for every other, so two tenants' agents of the same name never share a folder.
+pub fn default_workspace(cfg: &Cfg, tenant: &str, agent: &str) -> PathBuf {
+    if tenant == "default" {
+        cfg.workspaces.join(agent)
+    } else {
+        cfg.workspaces.join(tenant).join(agent)
+    }
 }
 
 #[derive(Clone)]
@@ -53,6 +65,8 @@ struct Claim {
     hi: i64,
     /// the agent's own ceiling, else the runtime's
     max_turn: Duration,
+    /// its credential is a harness LOGIN (in the process, no gateway): the gateway bypass check does not apply
+    login: bool,
 }
 
 pub async fn run(cfg: Cfg, pool: Arc<Pool>) {
@@ -195,7 +209,8 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
                FROM rt.message m JOIN rt.agent a ON a.tenant = m.tenant AND a.name = m.to_agent \
                WHERE m.status = 'pending' AND NOT EXISTS (SELECT 1 FROM rt.turn g WHERE g.id = m.given_to AND g.ended_at IS NULL) GROUP BY 1, 2, 3) \
              SELECT a.tenant, a.name, a.harness, a.model, a.pool, i.lo, i.hi, a.turn_token_cap, a.credential, a.max_turn_s, i.thread, \
-                    coalesce(a.threads, 1)::int8, (SELECT count(*) FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.ended_at IS NULL) \
+                    coalesce(a.threads, 1)::int8, (SELECT count(*) FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.ended_at IS NULL), \
+                    (SELECT c.kind FROM rt.credential c WHERE c.tenant = a.tenant AND c.name = a.credential) \
              FROM inbox i JOIN rt.agent a ON a.tenant = i.tenant AND a.name = i.to_agent \
              WHERE a.stopped_at IS NULL \
                AND (a.warm_by IS NULL OR a.warm_by = $2 OR NOT EXISTS (SELECT 1 FROM rt.runtime r WHERE r.id = a.warm_by AND r.heartbeat_at > now() - make_interval(secs => $3))) \
@@ -204,18 +219,38 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
                AND NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.stop_reason = 'infra' AND t.ended_at > now() - interval '30 seconds') \
                AND NOT EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.stop_reason = 'held' AND t.ended_at > now() - interval '10 minutes') \
              ORDER BY i.lo LIMIT $1 FOR UPDATE OF a SKIP LOCKED",
-            &[&free, &cfg.owner, &cfg.orphan.as_secs_f64()],
+            &[&(free * 4 + 16), &cfg.owner, &cfg.orphan.as_secs_f64()],
         )
         .await?;
     let mut claims = Vec::new();
     // live turns per agent, counting this pass's claims: an agent runs at most `threads` conversations at once
     let mut running: HashMap<(String, String), i64> = HashMap::new();
+    // live turns per TENANT, and each tenant's limit: a tenant at its limit waits, the others carry on. Rows are
+    // over-fetched above so a busy tenant's mail does not crowd out the rest; claims still stop at the free slots.
+    let mut by_tenant: HashMap<String, i64> = HashMap::new();
+    let mut limits: HashMap<String, Option<i32>> = HashMap::new();
+    if cfg.tenant_slots > 0 || !rows.is_empty() {
+        for r in tx.query("SELECT tenant, count(*) FROM rt.turn WHERE ended_at IS NULL GROUP BY tenant", &[]).await? {
+            by_tenant.insert(r.get(0), r.get(1));
+        }
+        for r in tx.query("SELECT tenant, slots FROM rt.tenant", &[]).await? {
+            limits.insert(r.get(0), r.get(1));
+        }
+    }
     for r in rows {
+        if claims.len() as i64 >= free {
+            break;
+        }
         let (tenant, agent, harness, model, pname): (String, String, String, String, String) = (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4));
         let thread: Option<String> = r.get(10);
         let (cap, live): (i64, i64) = (r.get(11), r.get(12));
         let n = running.entry((tenant.clone(), agent.clone())).or_insert(live);
         if *n >= cap {
+            continue;
+        }
+        let limit = limits.get(&tenant).copied().flatten().map(i64::from).unwrap_or(cfg.tenant_slots);
+        let t_live = by_tenant.entry(tenant.clone()).or_insert(0);
+        if limit > 0 && *t_live >= limit {
             continue;
         }
         let (lo, hi): (i64, i64) = (r.get(5), r.get(6));
@@ -235,11 +270,22 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
         if thread.is_none() && pool.warming.lock().unwrap().contains(&(tenant.clone(), agent.clone())) {
             continue;
         }
-        if !credential.is_empty() && !pool.gated(&harness) {
-            if skipped.lock().unwrap().insert(format!("{tenant}/{agent}/{harness}/{credential}")) {
-                eprintln!("dispatch: {agent}: credential '{credential}' needs a gateway and a harness with a gateway mapping; its mail waits");
+        let kind: Option<String> = r.get(13);
+        let login = kind.as_deref() == Some("login");
+        if !credential.is_empty() {
+            let why = match kind.as_deref() {
+                None => Some(format!("credential '{credential}' does not exist in its tenant")),
+                Some("login") if !pool.takes_login(&harness) => Some(format!("credential '{credential}' is a login, and harness '{harness}' takes none (login_env)")),
+                Some("login") => None,
+                _ if !pool.gated(&harness) => Some(format!("credential '{credential}' needs a gateway and a harness with a gateway mapping")),
+                _ => None,
+            };
+            if let Some(why) = why {
+                if skipped.lock().unwrap().insert(format!("{tenant}/{agent}/{harness}/{credential}")) {
+                    eprintln!("dispatch: {agent}: {why}; its mail waits");
+                }
+                continue;
             }
-            continue;
         }
         // attempts are keyed on the span's START: the oldest pending id holds still while attempts fail (review Q1)
         // attempts on this span: a model/harness failure counts once, and so does a budget stop (measured: a span
@@ -279,7 +325,8 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
         )
         .await?;
         *n += 1;
-        claims.push(Claim { turn_id: id, token_cap, key: ProcKey { tenant, pool: pname, harness, model, credential }, agent, thread, lo, hi, max_turn });
+        *by_tenant.get_mut(&tenant).unwrap() += 1;
+        claims.push(Claim { turn_id: id, token_cap, key: ProcKey { tenant, pool: pname, harness, model, credential }, agent, thread, lo, hi, max_turn, login });
     }
     tx.commit().await?;
     for c in claims {
@@ -355,7 +402,7 @@ async fn turn_outcome(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, t0: std::time::Ins
                     // the bypass belt (review K2/L1/M1): a credentialed turn that produced model output without a gateway
                     // call its own process made reached a model by another route; the gateway cannot stop that (egress rules
                     // can), but it is never silent, and a check that cannot run fails closed
-                    if !c.key.credential.is_empty() && (n > 0 || usage.is_some()) {
+                    if !c.key.credential.is_empty() && !c.login && (n > 0 || usage.is_some()) {
                         if let Ok(db) = pg::connect(&cfg.dsn).await {
                             let reported = usage.as_ref().map(|u| u.input + u.output).unwrap_or(0);
                             if let Some(note) = bypass_check(&db, c.turn_id, n, reported).await {
@@ -436,7 +483,7 @@ type TurnOk = (String, Option<Usage>, String, i32);
 /// span to cover it. Returns whether the turn still takes mail (false once the harness says the turn is over).
 async fn put_in(db: &pg::Client, client: &crate::acp::Client, sid: &str, c: &Claim, raw: bool, new: Vec<rebuild::WireMsg>) -> bool {
     let (lo, top) = (new[0].id, new.iter().map(|m| m.id).max().unwrap_or(0));
-    let text = if raw { rebuild::raw(&new) } else { rebuild::prompt(&c.agent, "", None, &[], &new, false) };
+    let text = if raw { rebuild::raw(&new) } else { rebuild::prompt(&c.agent, "", None, None, &[], &new, false) };
     match client.steer(sid, &text).await.as_deref() {
         Ok("injected") => {
             let ids: Vec<i64> = new.iter().map(|m| m.id).collect();
@@ -547,6 +594,7 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync:
         .map_err(|e| ("infra", format!("read agent: {e}")))?;
     let (charter, memory): (String, Option<String>) = (who.get(0), who.get(1));
     let h = open(cfg, pool, &db, &c.key, &c.agent, c.thread.as_deref()).await.map_err(|e| ("infra", e))?;
+    let rule = pool.confines(&c.key.harness).then(|| rebuild::workspace_rule(&h.workspace));
     let (proc_, sid, in_flight, primed, used) = (h.proc_, h.sid, h.in_flight, h.primed, h.used);
     // a session not yet given its charter (new, or warmed before any mail) gets it and the wire's history now
     let created = !primed.load(Ordering::Acquire);
@@ -569,7 +617,7 @@ async fn turn_inner(cfg: &Cfg, pool: &Arc<Pool>, c: &Claim, stop: Arc<std::sync:
     } else {
         Vec::new()
     };
-    let mut text = if pool.raw(&c.key.harness) { rebuild::raw(&msgs) } else { rebuild::prompt(&c.agent, &charter, memory.as_deref(), &history, &msgs, created) };
+    let mut text = if pool.raw(&c.key.harness) { rebuild::raw(&msgs) } else { rebuild::prompt(&c.agent, &charter, rule.as_deref(), memory.as_deref(), &history, &msgs, created) };
     if !prior.is_empty() {
         // a1 W1(b): the earlier attempt's sends are shown as this agent's OWN past tool calls, not as an instruction
         // block; an instruction failed both ways on the bench (told not to resend: resent 2/2; told "sent": stopped 1/1)
@@ -832,7 +880,7 @@ async fn open(cfg: &Cfg, pool: &Arc<Pool>, db: &pg::Client, key: &ProcKey, agent
     let ws = match own {
         Some(w) if crate::lifecycle::workspace_allowed(&w, &std::env::var("ARUN_WORKSPACE_ROOTS").unwrap_or_default()) => PathBuf::from(w),
         Some(w) => return Err(format!("workspace '{w}' is not under this runtime's ARUN_WORKSPACE_ROOTS")),
-        None => cfg.workspaces.join(agent),
+        None => default_workspace(cfg, &key.tenant, agent),
     };
     std::fs::create_dir_all(&ws).map_err(|e| format!("workspace: {e}"))?;
     let ws = ws.to_string_lossy().into_owned();
@@ -932,7 +980,7 @@ async fn reconcile(db: &pg::Client, cfg: &Cfg, pool: &Arc<Pool>) -> Result<(), p
         if keep.as_deref() != Some("forever") || stopped || r.get::<_, bool>(8) || !r.get::<_, bool>(9) || r.get::<_, bool>(10) {
             continue;
         }
-        if !pool.has(&harness) || (!credential.is_empty() && !pool.gated(&harness)) || pool.holds(&tenant, &name).await {
+        if !pool.has(&harness) || (!credential.is_empty() && !pool.gated(&harness) && !pool.takes_login(&harness)) || pool.holds(&tenant, &name).await {
             continue;
         }
         if !pool.warming.lock().unwrap().insert((tenant.clone(), name.clone())) {

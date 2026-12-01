@@ -57,7 +57,7 @@ impl Client {
         argv: &[String],
         cwd: &str,
         env: &[(String, String)],
-        permission: fn(&Value) -> Option<String>,
+        permission: Policy,
     ) -> Result<Self> {
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]).current_dir(cwd).env_clear().envs(env.iter().map(|(k, v)| (k, v)));
@@ -94,7 +94,7 @@ impl Client {
             let mut lines = BufReader::new(stdout).lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
-                reader.route(msg, permission);
+                reader.route(msg, &*permission);
             }
             // EOF: fail every waiter so no turn hangs on a dead harness
             for (_, w) in reader.pending.lock().unwrap().drain() {
@@ -204,7 +204,7 @@ impl Client {
 }
 
 impl Inner {
-    fn route(&self, msg: Value, permission: fn(&Value) -> Option<String>) {
+    fn route(&self, msg: Value, permission: &dyn Fn(&Value) -> Option<String>) {
         // a JSON-RPC id may be a number or a string: our own requests use numbers; a harness's (Codex: strings) are echoed as given
         let id = msg.get("id").filter(|v| !v.is_null()).cloned();
         let method = msg.get("method").and_then(Value::as_str);
@@ -269,6 +269,63 @@ fn model_option_value(opt: &Value, model: &str) -> Option<String> {
         .and_then(|v| value_of(v))
 }
 
+/// How a process answers `session/request_permission`: an optionId from the options offered, or None (cancelled).
+pub type Policy = Arc<dyn Fn(&Value) -> Option<String> + Send + Sync>;
+
+/// The option of a kind, by preference order.
+fn pick_option(params: &Value, kinds: &[&str]) -> Option<String> {
+    let opts = params.get("options")?.as_array()?;
+    kinds.iter().find_map(|k| opts.iter().find(|o| o.get("kind").and_then(Value::as_str) == Some(*k)))
+        .and_then(|o| o.get("optionId").and_then(Value::as_str)).map(Into::into)
+}
+
+/// A path with `.` and `..` resolved lexically (no filesystem access: a path that does not exist yet is judged too).
+pub fn lexical(p: &std::path::Path) -> std::path::PathBuf {
+    let mut out = std::path::PathBuf::new();
+    for c in p.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// The file paths a permission request names: the tool call's `locations`, and the path-like fields of its raw input
+/// (claude-agent-acp: Read/Edit/Write `file_path`, Glob/Grep `path`, NotebookEdit `notebook_path`).
+pub fn paths_of(params: &Value) -> Vec<String> {
+    let tc = &params["toolCall"];
+    let mut v: Vec<String> = tc["locations"].as_array().into_iter().flatten()
+        .filter_map(|l| l.get("path").and_then(Value::as_str).map(Into::into)).collect();
+    for k in ["file_path", "path", "notebook_path"] {
+        if let Some(p) = tc["rawInput"].get(k).and_then(Value::as_str) {
+            v.push(p.into());
+        }
+    }
+    v
+}
+
+/// `confine`: refuse a request that names a path outside the workspace (relative paths are taken from it; `~` is
+/// outside by definition, the home being the harness's, not the agent's); otherwise as `allow_once`. Lexical: a
+/// symlink inside the workspace that points out of it is not caught, and shell commands name no paths here.
+pub fn confined(params: &Value, workspace: &str) -> Option<String> {
+    let ws = lexical(std::path::Path::new(workspace));
+    for p in paths_of(params) {
+        let inside = !p.starts_with('~') && {
+            let pb = std::path::Path::new(&p);
+            lexical(&if pb.is_absolute() { pb.to_path_buf() } else { ws.join(pb) }).starts_with(&ws)
+        };
+        if !inside {
+            eprintln!("acp: refused a permission request outside the workspace {workspace}: {p}");
+            return pick_option(params, &["reject_once", "reject_always"]);
+        }
+    }
+    allow_once(params)
+}
+
 /// v0 policy: the harness acts inside the agent's own workspace, so any "allow" option is taken, once.
 pub fn allow_once(params: &Value) -> Option<String> {
     let opts = params.get("options")?.as_array()?;
@@ -279,6 +336,25 @@ pub fn allow_once(params: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn confined_refuses_paths_outside_the_workspace() {
+        let opts = json!([{"optionId": "y", "kind": "allow_once"}, {"optionId": "n", "kind": "reject_once"}]);
+        let req = |raw: Value, locs: Value| json!({"sessionId": "s", "options": opts, "toolCall": {"rawInput": raw, "locations": locs}});
+        let ws = "/srv/ws/t1/a";
+        assert_eq!(confined(&req(json!({"file_path": "/srv/ws/t1/a/notes.md"}), json!([])), ws).as_deref(), Some("y"));
+        assert_eq!(confined(&req(json!({"file_path": "sub/x.txt"}), json!([])), ws).as_deref(), Some("y"));
+        assert_eq!(confined(&req(json!({}), json!([])), ws).as_deref(), Some("y"));
+        assert_eq!(confined(&req(json!({"file_path": "/etc/passwd"}), json!([])), ws).as_deref(), Some("n"));
+        assert_eq!(confined(&req(json!({"file_path": "../b/secret"}), json!([])), ws).as_deref(), Some("n"));
+        assert_eq!(confined(&req(json!({"path": "/srv/ws/t1/a/../../t2"}), json!([])), ws).as_deref(), Some("n"));
+        assert_eq!(confined(&req(json!({"file_path": "/srv/ws/t1/ab/x"}), json!([])), ws).as_deref(), Some("n"));
+        assert_eq!(confined(&req(json!({"file_path": "~/.ssh/id_rsa"}), json!([])), ws).as_deref(), Some("n"));
+        assert_eq!(confined(&req(json!({}), json!([{"path": "/home/x"}])), ws).as_deref(), Some("n"));
+        // no reject option offered: cancelled, never allowed
+        let only_allow = json!({"sessionId": "s", "options": [{"optionId": "y", "kind": "allow_once"}], "toolCall": {"rawInput": {"file_path": "/etc/x"}}});
+        assert_eq!(confined(&only_allow, ws), None);
+    }
 
     #[test]
     fn allow_once_prefers_once_then_always_then_none() {
@@ -307,11 +383,11 @@ mod tests {
         let inner = Arc::new(Inner { next_id: AtomicU64::new(1), pending: Mutex::default(), sessions: Mutex::default(), tx });
         let (w, r) = oneshot::channel();
         inner.pending.lock().unwrap().insert(7, w);
-        inner.route(json!({"jsonrpc": "2.0", "id": 7, "result": {"ok": true}}), allow_once);
+        inner.route(json!({"jsonrpc": "2.0", "id": 7, "result": {"ok": true}}), &allow_once);
         assert_eq!(r.await.unwrap().unwrap(), json!({"ok": true}));
         let (w, r) = oneshot::channel();
         inner.pending.lock().unwrap().insert(8, w);
-        inner.route(json!({"jsonrpc": "2.0", "id": 8, "error": {"code": -1, "message": "no"}}), allow_once);
+        inner.route(json!({"jsonrpc": "2.0", "id": 8, "error": {"code": -1, "message": "no"}}), &allow_once);
         assert!(r.await.unwrap().is_err());
     }
 
@@ -319,11 +395,11 @@ mod tests {
     fn a_permission_request_with_a_string_id_is_answered_with_that_id() {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let inner = Inner { next_id: AtomicU64::new(1), pending: Mutex::default(), sessions: Mutex::default(), tx };
-        inner.route(json!({"jsonrpc": "2.0", "id": "req-7", "method": "session/request_permission", "params": {"options": [{"optionId": "o", "kind": "allow_once"}]}}), allow_once);
+        inner.route(json!({"jsonrpc": "2.0", "id": "req-7", "method": "session/request_permission", "params": {"options": [{"optionId": "o", "kind": "allow_once"}]}}), &allow_once);
         let out: Value = serde_json::from_str(rx.try_recv().unwrap().trim()).unwrap();
         assert_eq!(out["id"], "req-7");
         assert_eq!(out["result"]["outcome"]["optionId"], "o");
-        inner.route(json!({"jsonrpc": "2.0", "id": 9, "method": "fs/read_text_file", "params": {}}), allow_once);
+        inner.route(json!({"jsonrpc": "2.0", "id": 9, "method": "fs/read_text_file", "params": {}}), &allow_once);
         let out: Value = serde_json::from_str(rx.try_recv().unwrap().trim()).unwrap();
         assert_eq!((out["id"].as_i64(), out["error"]["code"].as_i64()), (Some(9), Some(-32601)));
     }
@@ -334,8 +410,8 @@ mod tests {
         let inner = Inner { next_id: AtomicU64::new(1), pending: Mutex::default(), sessions: Mutex::default(), tx };
         let (s_tx, mut s_rx) = mpsc::unbounded_channel();
         inner.sessions.lock().unwrap().insert("s1".into(), s_tx);
-        inner.route(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s1", "update": {"sessionUpdate": "tool_call", "toolCallId": "t1"}}}), allow_once);
-        inner.route(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "other", "update": {"sessionUpdate": "tool_call"}}}), allow_once);
+        inner.route(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s1", "update": {"sessionUpdate": "tool_call", "toolCallId": "t1"}}}), &allow_once);
+        inner.route(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "other", "update": {"sessionUpdate": "tool_call"}}}), &allow_once);
         assert_eq!(s_rx.try_recv().unwrap()["toolCallId"], "t1");
         assert!(s_rx.try_recv().is_err());
     }

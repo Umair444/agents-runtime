@@ -40,12 +40,25 @@ pub fn raw(msgs: &[WireMsg]) -> String {
     msgs.iter().map(|m| m.body.trim_end()).collect::<Vec<_>>().join("\n\n")
 }
 
-pub fn prompt(agent: &str, charter: &str, memory: Option<&str>, history: &[HistMsg], msgs: &[WireMsg], first_turn: bool) -> String {
+/// The rule a `confine` harness's agents are given with their charter: where they work, and that they stay there.
+pub fn workspace_rule(workspace: &str) -> String {
+    format!(
+        "<workspace path=\"{workspace}\">\nThis directory is your whole world on this machine. Create, read and change files only inside it, and \
+run commands only on what is inside it. Never read, list, search or change anything outside it: not the home \
+directory, not other agents' folders, not system files, not other processes. Do not cd out of it or use paths \
+that leave it (absolute paths elsewhere, ../, ~). If a task needs something outside it, say so instead of doing it.\n</workspace>\n"
+    )
+}
+
+pub fn prompt(agent: &str, charter: &str, rule: Option<&str>, memory: Option<&str>, history: &[HistMsg], msgs: &[WireMsg], first_turn: bool) -> String {
     let mut s = String::with_capacity(charter.len() + 2048 + msgs.iter().map(|m| m.body.len() + 96).sum::<usize>());
     if first_turn {
         s.push_str("<charter>\n");
         s.push_str(charter.trim_end());
         s.push_str("\n</charter>\n");
+        if let Some(r) = rule {
+            s.push_str(r);
+        }
         if let Some(m) = memory {
             s.push_str("<memory>\n");
             s.push_str(m.trim_end());
@@ -96,8 +109,8 @@ mod tests {
 
     #[test]
     fn charter_first_then_wire_ascending_and_deterministic() {
-        let a = prompt("probe", "# probe\nBe brief.", Some("remembers x"), &[], &[m(1, "hi"), m(2, "again")], true);
-        let b = prompt("probe", "# probe\nBe brief.", Some("remembers x"), &[], &[m(1, "hi"), m(2, "again")], true);
+        let a = prompt("probe", "# probe\nBe brief.", None, Some("remembers x"), &[], &[m(1, "hi"), m(2, "again")], true);
+        let b = prompt("probe", "# probe\nBe brief.", None, Some("remembers x"), &[], &[m(1, "hi"), m(2, "again")], true);
         assert_eq!(a, b);
         assert!(a.starts_with("<charter>\n# probe\nBe brief.\n</charter>\n<memory>\nremembers x\n</memory>\n"));
         assert!(a.find("[#1 ").unwrap() < a.find("[#2 ").unwrap());
@@ -106,7 +119,7 @@ mod tests {
 
     #[test]
     fn later_turns_carry_only_the_wire() {
-        let a = prompt("probe", "charter", None, &[], &[m(3, "x")], false);
+        let a = prompt("probe", "charter", None, None, &[], &[m(3, "x")], false);
         assert!(a.starts_with("<wire>\n[#3 from owner thread t]\nx\n"));
         assert!(!a.contains("<charter>"));
     }
@@ -114,7 +127,15 @@ mod tests {
     #[test]
     fn history_and_reply_to_render() {
         let h = HistMsg { id: 4, from: "probe".into(), to: "owner".into(), thread: "t".into(), reply_to: Some(3), body: "yes".into() };
-        let a = prompt("probe", "c", None, &[h], &[m(5, "x")], true);
+        let a = prompt("probe", "c", None, None, &[h], &[m(5, "x")], true);
         assert!(a.contains("[#4 from probe to owner thread t reply_to #3]\nyes\n"));
+    }
+
+    #[test]
+    fn the_workspace_rule_follows_the_charter_on_a_first_turn_only() {
+        let r = workspace_rule("/srv/ws/t1/a");
+        let a = prompt("probe", "c", Some(&r), None, &[], &[m(1, "x")], true);
+        assert!(a.starts_with("<charter>\nc\n</charter>\n<workspace path=\"/srv/ws/t1/a\">"));
+        assert!(!prompt("probe", "c", Some(&r), None, &[], &[m(1, "x")], false).contains("<workspace"));
     }
 }

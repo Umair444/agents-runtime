@@ -94,6 +94,7 @@ const COMMANDS: &[Cmd] = &[
             "ARUN_CANCEL_GRACE_S   wait for a harness to acknowledge a cancel (default 20)",
             "ARUN_ORPHAN_S         a runtime unseen this long has its leases ended (default 15)",
             "ARUN_KEEP_IDLE_S      an idle session is kept this long (default 900)",
+            "ARUN_TENANT_SLOTS     turns one tenant runs at once, 0 = no limit (default 0; `arun tenant` per tenant)",
             PRIVATE,
             ROOTS,
             SEND_CAP,
@@ -153,10 +154,20 @@ const COMMANDS: &[Cmd] = &[
         env: &[DSN],
     },
     Cmd {
+        name: "tenant",
+        synopsis: "arun tenant <tenant> <slots|->",
+        about: "set how many turns one tenant runs at once ('-' = the runtime's ARUN_TENANT_SLOTS)",
+        detail: "Over its limit a tenant's mail waits; other tenants carry on. 0 = no limit for this tenant.",
+        args: (2, 2),
+        flags: &[],
+        switches: &[],
+        env: &[DSN],
+    },
+    Cmd {
         name: "credential",
-        synopsis: "arun credential <tenant> <name> <base_url> [daily_token_cap|-] [shared]",
-        about: "store a model provider key read from stdin (never printed)",
-        detail: "daily_token_cap: input+output tokens per UTC day; '-' = no cap.\n  shared: every client of the tenant may bind it; without it the key is operator-only.\n  Example: printf %s \"$KEY\" | arun credential default openai https://api.openai.com - shared",
+        synopsis: "arun credential <tenant> <name> <base_url|login> [daily_token_cap|-] [shared]",
+        about: "store a model provider key, or a harness login, read from stdin (never printed)",
+        detail: "daily_token_cap: input+output tokens per UTC day; '-' = no cap.\n  shared: every client of the tenant may bind it; without it the key is operator-only.\n  login in place of a base_url: the secret is a harness login (a Claude token from `claude setup-token`), handed to\n  the harness process in its spec's login_env, never through the gateway.\n  Example: printf %s \"$KEY\" | arun credential default openai https://api.openai.com - shared",
         args: (3, 5),
         flags: &[],
         switches: &[],
@@ -393,6 +404,7 @@ impl Cfg {
                 cancel_grace: Duration::from_secs(secs("ARUN_CANCEL_GRACE_S", config::DEFAULT_CANCEL_GRACE_S)),
                 orphan: Duration::from_secs(secs("ARUN_ORPHAN_S", config::DEFAULT_ORPHAN_S)),
                 keep_idle: Duration::from_secs(secs("ARUN_KEEP_IDLE_S", config::DEFAULT_KEEP_IDLE_S)),
+                tenant_slots: var("ARUN_TENANT_SLOTS").and_then(|v| v.parse().ok()).unwrap_or(0),
             },
         }
     }
@@ -491,6 +503,15 @@ async fn command(cmd: &str, rest: Vec<&str>, dsn: Option<String>, set: init::Set
             println!("{}", pg::with_db(&cfg.dsn, name));
             eprintln!("arun: database {name} {}; its DSN printed above", if created { "created" } else { "exists" });
         }
+        "tenant" => {
+            let (tenant, slots) = (rest[0], rest[1]);
+            let slots: Option<i32> = if slots == "-" { None } else { Some(slots.parse().ok().filter(|n: &i32| *n >= 0).unwrap_or_else(|| usage_err("slots is a whole number >= 0, or '-'"))) };
+            let db = pg::connect(&cfg.dsn).await.unwrap_or_else(|e| die(&format!("db: {e}")));
+            db.execute("INSERT INTO rt.tenant (tenant, slots) VALUES ($1, $2) ON CONFLICT (tenant) DO UPDATE SET slots = EXCLUDED.slots", &[&tenant, &slots])
+                .await
+                .unwrap_or_else(|e| die(&format!("tenant: {e}")));
+            eprintln!("arun: tenant {tenant}: {}", slots.map_or("the runtime's ARUN_TENANT_SLOTS".into(), |n| if n == 0 { "no limit".into() } else { format!("{n} turn(s) at once") }));
+        }
         "credential" => {
             let (tenant, name, base) = (rest[0], rest[1], rest[2]);
             let cap: Option<i64> = rest.get(3).and_then(|v| v.parse().ok());
@@ -502,10 +523,12 @@ async fn command(cmd: &str, rest: Vec<&str>, dsn: Option<String>, set: init::Set
                 usage_err("no secret on stdin: pipe the key in, e.g. printf %s \"$KEY\" | arun credential … (see `arun help credential`)");
             }
             let db = pg::connect(&cfg.dsn).await.unwrap_or_else(|e| die(&format!("db: {e}")));
+            let (base, kind) = if base == "login" { ("", "login") } else { (base, "openai") };
             db.execute(
-                "INSERT INTO rt.credential (tenant, name, base_url, secret, daily_token_cap, shared) VALUES ($1, $2, $3, $4, $5, $6) \
-                 ON CONFLICT (tenant, name) DO UPDATE SET base_url = EXCLUDED.base_url, secret = EXCLUDED.secret, daily_token_cap = EXCLUDED.daily_token_cap, shared = EXCLUDED.shared",
-                &[&tenant, &name, &base, &secret, &cap, &shared],
+                "INSERT INTO rt.credential (tenant, name, base_url, secret, daily_token_cap, shared, kind) VALUES ($1, $2, $3, $4, $5, $6, $7) \
+                 ON CONFLICT (tenant, name) DO UPDATE SET base_url = EXCLUDED.base_url, secret = EXCLUDED.secret, daily_token_cap = EXCLUDED.daily_token_cap, shared = EXCLUDED.shared, \
+                 kind = CASE WHEN EXCLUDED.kind = 'login' OR rt.credential.kind = 'login' THEN EXCLUDED.kind ELSE rt.credential.kind END, updated_at = now()",
+                &[&tenant, &name, &base, &secret, &cap, &shared, &kind],
             )
             .await
             .unwrap_or_else(|e| die(&format!("credential: {e}")));
