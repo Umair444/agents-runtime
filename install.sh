@@ -22,9 +22,10 @@
 # ARUN_HOME itself, and ARUN_REF / ARUN_REPO, which name what to install, not the host). So a re-run (a version bump)
 # sees the host's recorded config, never only the defaults:
 #   - ARUN_DSN set (either place): the server is yours. No container is built, started or recreated.
-#   - a container named ARUN_PG_CONTAINER exists: compose touches it only when its data, project, image and env file
-#     are the recorded ones (the data: ARUN_PG_DATA equal to the bind it runs on, or unset for its named volume).
-#     Anything else is refused with the line that fixes it: never a recreate on other (or empty) data.
+#   - a container named ARUN_PG_CONTAINER exists: compose runs only when what it would render is what the container
+#     runs (compose's config hash equals the container's), so `up` changes nothing; and the data must be the data it
+#     runs on (ARUN_PG_DATA equal to its bind, or unset for its named volume). Anything else is refused with the line
+#     that fixes it: never a recreate. A re-run never builds or upgrades an existing server's image.
 set -euo pipefail
 
 ARUN_VERSION=1.7.1                      # kept equal to Cargo.toml's (tests/cli.rs checks)
@@ -120,10 +121,14 @@ if [ -n "${ARUN_DSN:-}" ]; then
 else
   pgenv=$ARUN_PG_ENV_FILE
   export ARUN_PG_PORT ARUN_PG_CONTAINER ARUN_PG_IMAGE
+  compose() { docker compose -f "$SRC/infra/pg/docker-compose.yml" --env-file "$pgenv" "$@"; }
+  existing=
   [ -z "${ARUN_PG_DATA:-}" ] || export ARUN_PG_DATA
   if [ -n "$(docker ps -aq --filter "name=^${ARUN_PG_CONTAINER}\$")" ]; then
-    # an EXISTING container: compose may touch it only when everything it renders is the host's recorded config, and
-    # the data it would mount is the data the container runs on. Anything else could recreate it on other data.
+    # an EXISTING container: compose may touch it only when what it would render is exactly what the container runs
+    # (compose's config hash equals the container's), so `up` is a no-op. Any rendered difference (port, image, env
+    # file, data, ...) would RECREATE it: refused. The input checks below come first, each with its own fix line;
+    # the data check is the belt the hash check backs. An existing container's image is never built.
     c=$ARUN_PG_CONTAINER
     refuse() { fail "container $c exists, and $1. Nothing was changed. Fix: $2 (in $ARUN_HOME/arun.env), then run this again; or, if it is your server, ARUN_DSN=postgres://<user>@127.0.0.1:<port>/<db>"; }
     label=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$c" 2>/dev/null || true)
@@ -143,7 +148,14 @@ else
     else
       [ "$mtype" = volume ] && [ "$mname" = "$c-data" ] || refuse "it runs on $mtype ${msource:-$mname} but ARUN_PG_DATA is unset (compose would start it on an EMPTY volume)" "ARUN_PG_DATA=$msource"
     fi
-    say "database server: $c exists and runs on the recorded data (${ARUN_PG_DATA:-volume $c-data}); bringing it up as recorded"
+    export ARUN_PG_PROJECT
+    want_hash=$(compose config --hash pg 2>/dev/null | awk '$1 == "pg" { print $2 }' || true)
+    have_hash=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' "$c" 2>/dev/null || true)
+    if [ -z "$want_hash" ] || [ "$want_hash" != "$have_hash" ]; then
+      fail "container $c exists, and the config this would apply (compose config-hash ${want_hash:-unrendered}) is not the one it runs (${have_hash:-no config-hash label}): compose would RECREATE it. Nothing was changed. Fix: record in $ARUN_HOME/arun.env the settings it was started with (ARUN_PG_PORT, ARUN_PG_IMAGE, ARUN_PG_ENV_FILE, ARUN_PG_DATA); see what this would render with: docker compose -f $SRC/infra/pg/docker-compose.yml --env-file $pgenv config pg. Or, if it is your server, ARUN_DSN=postgres://<user>@127.0.0.1:<port>/<db>"
+    fi
+    existing=1
+    say "database server: $c exists and runs exactly the recorded config (config-hash ${want_hash:0:12}; data ${ARUN_PG_DATA:-volume $c-data}): nothing to recreate"
   else
     ARUN_PG_PROJECT=${ARUN_PG_PROJECT:-arun-pg}
     if (exec 3<>"/dev/tcp/127.0.0.1/$ARUN_PG_PORT") 2>/dev/null; then
@@ -157,8 +169,7 @@ else
   fi
   chmod 600 "$pgenv"
   pw=$(sed -n 's/^POSTGRES_PASSWORD=//p' "$pgenv")
-  compose() { docker compose -f "$SRC/infra/pg/docker-compose.yml" --env-file "$pgenv" "$@"; }
-  if ! docker image inspect "$ARUN_PG_IMAGE" >/dev/null 2>&1; then
+  if [ -z "$existing" ] && ! docker image inspect "$ARUN_PG_IMAGE" >/dev/null 2>&1; then
     say "building $ARUN_PG_IMAGE (Postgres 18 + pgvector + PostGIS + AGE; several minutes, once)"
     docker build -q -t "$ARUN_PG_IMAGE" "$SRC/infra/pg" >/dev/null
   fi
