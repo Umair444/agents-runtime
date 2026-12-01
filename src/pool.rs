@@ -263,7 +263,14 @@ impl Pool {
                 Some(_) => None,
             }
         };
-        let mut env: Vec<(String, String)> = spec.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        // `{tenant}` in an env value (HOME=/srv/arun/homes/{tenant}): each tenant's harness state in its own folder, made here
+        let mut env: Vec<(String, String)> = spec.env.iter().map(|(k, v)| (k.clone(), v.replace("{tenant}", &key.tenant))).collect();
+        for (k, v) in spec.env.iter() {
+            if k == "HOME" && v.contains("{tenant}") && !v.contains("{home}") {
+                let d = v.replace("{tenant}", &key.tenant);
+                std::fs::create_dir_all(&d).map_err(|e| format!("tenant home {d}: {e}"))?;
+            }
+        }
         // a credentialed process gets the gateway and a token in place of any key; the key never enters it
         // a fresh home per process whenever the spec names `{home}`: nothing a previous run stored (a key, a login)
         // can reach this one. In gateway mode the harness's config and key file are written into it (gateway_files).

@@ -208,9 +208,9 @@ async fn tick(db: &mut pg::Client, cfg: &Cfg, pool: &Arc<Pool>, sem: &Arc<Semaph
                       min(m.id) AS lo, max(m.id) AS hi \
                FROM rt.message m JOIN rt.agent a ON a.tenant = m.tenant AND a.name = m.to_agent \
                WHERE m.status = 'pending' AND NOT EXISTS (SELECT 1 FROM rt.turn g WHERE g.id = m.given_to AND g.ended_at IS NULL) GROUP BY 1, 2, 3) \
-             SELECT a.tenant, a.name, a.harness, a.model, a.pool, i.lo, i.hi, a.turn_token_cap, a.credential, a.max_turn_s, i.thread, \
+             SELECT a.tenant, a.name, a.harness, a.model, a.pool, i.lo, i.hi, a.turn_token_cap, rt.agent_credential(a.tenant, a.credential), a.max_turn_s, i.thread, \
                     coalesce(a.threads, 1)::int8, (SELECT count(*) FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.ended_at IS NULL), \
-                    (SELECT c.kind FROM rt.credential c WHERE c.tenant = a.tenant AND c.name = a.credential) \
+                    (SELECT c.kind FROM rt.credential c WHERE c.tenant = a.tenant AND c.name = rt.agent_credential(a.tenant, a.credential)) \
              FROM inbox i JOIN rt.agent a ON a.tenant = i.tenant AND a.name = i.to_agent \
              WHERE a.stopped_at IS NULL \
                AND (a.warm_by IS NULL OR a.warm_by = $2 OR NOT EXISTS (SELECT 1 FROM rt.runtime r WHERE r.id = a.warm_by AND r.heartbeat_at > now() - make_interval(secs => $3))) \
@@ -923,7 +923,7 @@ async fn reconcile(db: &pg::Client, cfg: &Cfg, pool: &Arc<Pool>) -> Result<(), p
     let (tenants, names): (Vec<String>, Vec<String>) = views.iter().map(|v| (v.key.tenant.clone(), crate::pool::unslot(&v.slot).0.to_string())).unzip();
     let rows = db
         .query(
-            "SELECT a.tenant, a.name, a.keep, a.stopped_at IS NOT NULL, a.harness, a.model, a.pool, a.credential, \
+            "SELECT a.tenant, a.name, a.keep, a.stopped_at IS NOT NULL, a.harness, a.model, a.pool, rt.agent_credential(a.tenant, a.credential), \
                     EXISTS (SELECT 1 FROM rt.turn t WHERE t.tenant = a.tenant AND t.agent = a.name AND t.ended_at IS NULL), \
                     a.warm_by IS NULL OR a.warm_by = $3 OR NOT EXISTS (SELECT 1 FROM rt.runtime r WHERE r.id = a.warm_by AND r.heartbeat_at > now() - make_interval(secs => $4)), \
                     coalesce(a.threads, 1) > 1 \

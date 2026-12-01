@@ -343,3 +343,11 @@ CREATE TABLE IF NOT EXISTS rt.tenant (
   tenant text PRIMARY KEY,
   slots  integer CHECK (slots IS NULL OR slots >= 0)
 );
+
+-- An agent that names no credential runs on its tenant's own login when the tenant has one named `login` (kind
+-- 'login'): a client that never names credentials (astryx) gets each tenant's login without knowing the name.
+CREATE OR REPLACE FUNCTION rt.agent_credential(t text, c text) RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT CASE WHEN c <> '' THEN c
+              WHEN EXISTS (SELECT 1 FROM rt.credential x WHERE x.tenant = t AND x.name = 'login' AND x.kind = 'login') THEN 'login'
+              ELSE '' END
+$$;
