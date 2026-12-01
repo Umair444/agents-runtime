@@ -168,6 +168,7 @@ pub fn compose_tie(container: &str, project: &str, got_project: Option<&str>, go
         (None, _) => Fail(format!("{container} was not started by docker compose (no project label): infra/pg does not manage it")),
         (Some(p), _) if p != project => Fail(format!("{container} belongs to compose project {p}, declared {project} (ARUN_PG_PROJECT={p} if that server is this one)")),
         (_, Some(s)) if s != "pg" => Fail(format!("{container} is compose service {s} in {project}, declared pg")),
+        (_, None) => Fail(format!("{container} is in compose project {project} but carries no service label: not a container this file made")),
         _ => Ok(format!("{container} is service pg of compose project {project}")),
     }
 }
@@ -191,42 +192,41 @@ pub fn listening(listen_addresses: &str, server_addr: Option<&str>, dsn_host: &s
 
 /// The runtime's own container runs the declared image (`running` = its Config.Image, `running_id` = its image ID),
 /// and the binary under it: the tag's current ID (`tag_id`, None = the tag is not on this host) is the one it runs.
-/// Provenance is judged by what the image says of itself, never by which file built it: `labels` = the image's
-/// (extension, version) from its arun.pg.* labels. Present, they must be the declared ones; absent (an image built from
-/// another recipe, such as a client's older copy) provenance is NOT CHECKED and said so, and what the server actually
-/// carries is judged by the ext lines (the versions the server offers and holds).
-pub fn image(container: &str, want: &str, running: &str, running_id: &str, tag_id: Option<&str>, declared: &[(String, String)], labels: &[(String, String)]) -> Verdict {
+pub fn image(container: &str, want: &str, running: &str, running_id: &str, tag_id: Option<&str>) -> Verdict {
     let short = |s: &str| s.trim_start_matches("sha256:").chars().take(12).collect::<String>();
     match tag_id {
-        _ if running != want => return Fail(format!("{container} runs {running}, declared {want} (ARUN_PG_IMAGE)")),
-        None => return NotChecked(format!("{container} runs {want}, but that tag is not on this host: the binary cannot be compared")),
-        Some(t) if t != running_id => {
-            return Fail(format!(
-                "{container} runs {} but {want} is now {}: the tag moved after the container was created (a recreate swaps the binary)",
-                short(running_id),
-                short(t)
-            ))
-        }
-        Some(_) => {}
+        _ if running != want => Fail(format!("{container} runs {running}, declared {want} (ARUN_PG_IMAGE)")),
+        None => NotChecked(format!("{container} runs {want}, but that tag is not on this host: the binary cannot be compared")),
+        Some(t) if t != running_id => Fail(format!(
+            "{container} runs {} but {want} is now {}: the tag moved after the container was created (a recreate swaps the binary)",
+            short(running_id),
+            short(t)
+        )),
+        Some(_) => Ok(format!("{container} runs {want} ({})", short(running_id))),
+    }
+}
+
+/// Which recipe built the image, judged by what the image says of itself, never by which file built it: `labels` =
+/// its (extension, version) from its arun.pg.* labels. Present, they must be the declared ones. Absent (an image built
+/// from another recipe, such as a client's older copy) provenance is NOT CHECKED, never ok; what the server actually
+/// carries is judged by the ext lines (the versions it offers and holds).
+pub fn provenance(want: &str, declared: &[(String, String)], labels: &[(String, String)]) -> Verdict {
+    if labels.is_empty() {
+        return NotChecked(format!("provenance of {want}: it carries no arun.pg.* labels (built from another recipe); the ext lines judge what it serves"));
     }
     let mut bad = Vec::new();
     for (n, v) in declared {
         match labels.iter().find(|(l, _)| l == n) {
             Some((_, lv)) if lv != v => bad.push(format!("{n} {lv} (declared {v})")),
-            None if !labels.is_empty() => bad.push(format!("{n} unlabelled (declared {v})")),
+            None => bad.push(format!("{n} unlabelled (declared {v})")),
             _ => {}
         }
     }
-    if !bad.is_empty() {
-        return Fail(format!("{container} runs {want} ({}), whose labels say {}: built from another revision of infra/pg", short(running_id), bad.join(", ")));
+    if bad.is_empty() {
+        Ok(format!("{want} is labelled as infra/pg declares"))
+    } else {
+        Fail(format!("{want}'s labels say {}: built from another revision of infra/pg", bad.join(", ")))
     }
-    if labels.is_empty() {
-        return Ok(format!(
-            "{container} runs {want} ({}); provenance not checked: the image carries no arun.pg.* labels (built from another recipe), the ext lines judge what it serves",
-            short(running_id)
-        ));
-    }
-    Ok(format!("{container} runs {want} ({}), labelled as declared", short(running_id)))
 }
 
 /// An extension installed in a database whose versions are judged (ARUN_PG_JUDGE: a client's own databases on the
@@ -359,6 +359,7 @@ mod tests {
         assert!(matches!(compose_tie("genesis-pg", "arun-pg", Some("pg"), Some("pg")), Fail(m) if m.contains("ARUN_PG_PROJECT=pg")));
         assert!(matches!(compose_tie("c", "p", None, None), Fail(m) if m.contains("not started by docker compose")));
         assert!(matches!(compose_tie("c", "p", Some("p"), Some("db")), Fail(m) if m.contains("service db")));
+        assert!(matches!(compose_tie("c", "p", Some("p"), None), Fail(m) if m.contains("no service label")));
     }
 
     #[test]
@@ -378,18 +379,21 @@ mod tests {
 
     #[test]
     fn image_verdicts() {
+        assert!(matches!(image("c", "a/pg:18", "a/pg:18", "sha256:aa", Some("sha256:aa")), Ok(_)));
+        assert!(matches!(image("c", "a/pg:18", "b/pg:18", "sha256:aa", Some("sha256:aa")), Fail(m) if m.contains("runs b/pg:18")));
+        assert!(matches!(image("c", "a/pg:18", "a/pg:18", "sha256:aa", Some("sha256:bb")), Fail(m) if m.contains("tag moved")));
+        assert!(matches!(image("c", "a/pg:18", "a/pg:18", "sha256:aa", None), NotChecked(_)));
+    }
+
+    #[test]
+    fn provenance_verdicts() {
         let v = |x: &[(&str, &str)]| x.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
         let want = v(&[("age", "1.8.0"), ("vector", "0.8.6")]);
-        let img = |run: &str, id: &str, tag: Option<&str>, l: &[(String, String)]| image("c", "a/pg:18", run, id, tag, &want, l);
-        assert!(matches!(img("a/pg:18", "sha256:aa", Some("sha256:aa"), &want), Ok(m) if m.contains("labelled as declared")));
-        assert!(matches!(img("b/pg:18", "sha256:aa", Some("sha256:aa"), &want), Fail(m) if m.contains("runs b/pg:18")));
-        assert!(matches!(img("a/pg:18", "sha256:aa", Some("sha256:bb"), &want), Fail(m) if m.contains("tag moved")));
-        assert!(matches!(img("a/pg:18", "sha256:aa", None, &want), NotChecked(_)));
-        // another revision of this recipe: its labels disagree, or miss an extension this one declares
-        assert!(matches!(img("a/pg:18", "sha256:aa", Some("sha256:aa"), &v(&[("age", "1.7.0"), ("vector", "0.8.6")])), Fail(m) if m.contains("age 1.7.0")));
-        assert!(matches!(img("a/pg:18", "sha256:aa", Some("sha256:aa"), &v(&[("vector", "0.8.6")])), Fail(m) if m.contains("age unlabelled")));
-        // another recipe (no arun.pg.* labels, such as astryx's org.astryx.pg.*): provenance said to be unchecked
-        assert!(matches!(img("a/pg:18", "sha256:aa", Some("sha256:aa"), &[]), Ok(m) if m.contains("provenance not checked")));
+        assert!(matches!(provenance("a/pg:18", &want, &want), Ok(_)));
+        assert!(matches!(provenance("a/pg:18", &want, &v(&[("age", "1.7.0"), ("vector", "0.8.6")])), Fail(m) if m.contains("age 1.7.0")));
+        assert!(matches!(provenance("a/pg:18", &want, &v(&[("vector", "0.8.6")])), Fail(m) if m.contains("age unlabelled")));
+        // another recipe (no arun.pg.* labels, such as astryx's org.astryx.pg.*): never ok, said to be unchecked
+        assert!(matches!(provenance("a/pg:18", &want, &[]), NotChecked(m) if m.contains("no arun.pg.* labels")));
     }
 
     #[test]

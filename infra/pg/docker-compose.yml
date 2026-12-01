@@ -10,9 +10,9 @@
 #   ARUN_PG_PROJECT    the compose project (arun-pg), and so its network (<project>_default): FIXED, never derived from
 #                      the container or the directory, so moving this file or renaming the container moves no network
 #   ARUN_PG_DATA       an EXISTING data dir to run on (a bind, absolute path). Unset: the named volume
-#                      <container>-data, which a fresh install starts empty. The dir is the image's postgres user's
-#                      (uid 999, mode 0700), as an existing server's already is: one owned by you is unreadable to the
-#                      server (the image's entrypoint loops on "mkdir: cannot create directory", measured)
+#                      <container>-data, which a fresh install starts empty. The image's postgres user (uid 999) must
+#                      be able to enter it, as an existing server's already can (the cluster is <dir>/18/docker, 999's
+#                      own); a 0700 dir of yours is not, and the entrypoint loops on "mkdir: cannot create directory"
 #   POSTGRES_USER / POSTGRES_DB   the bootstrap role and database initdb makes (arun / arun); on an existing data dir
 #                      initdb does not run, and they name what the healthcheck asks for
 # Loopback only. No `build:` (see the Dockerfile): the image is built explicitly.

@@ -183,7 +183,7 @@ const COMMANDS: &[Cmd] = &[
             "ARUN_PG_CONTAINER     the runtime's own database container (install.sh records it); unset = not judged by docker",
             "ARUN_PG_IMAGE         the image that container should run (default: infra/pg's, arun/pg:18)",
             "ARUN_PG_PROJECT       the compose project that container belongs to (default arun-pg)",
-            "ARUN_PG_PORT          the declared host port (default: the port ARUN_DSN reaches)",
+            "ARUN_PG_PORT          the declared host port; unset, the declared port is the one ARUN_DSN reaches",
             "ARUN_PG_JUDGE         databases (comma-separated) whose installed extension versions are judged, not only reported",
         ],
     },

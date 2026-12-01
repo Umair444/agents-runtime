@@ -129,15 +129,26 @@ async fn server(r: &mut Report, db: &arun::pg::Client, dsn: &str) {
             r.verdict("ext", pgdesign::judged(name, v, d, ver));
         }
     }
+    // a named database that does not exist is a FAIL (a typo must not pass as "nothing to judge"); one that holds none
+    // of the declared extensions has nothing to judge
     let here = db.query_one("SELECT current_database()", &[]).await.map(|row| row.get::<_, String>(0)).ok();
+    let exists: Vec<String> = match db.query("SELECT datname FROM pg_database WHERE datname = ANY($1)", &[&judge]).await {
+        Ok(rows) => rows.iter().map(|r| r.get(0)).collect(),
+        Err(e) => {
+            r.fail("ext", &format!("ARUN_PG_JUDGE: could not read pg_database: {e}"));
+            judge.clone()
+        }
+    };
     for d in judge.iter().filter(|d| !elsewhere.iter().any(|(e, _, _)| e == *d)) {
         if here.as_deref() == Some(d.as_str()) {
             continue;   // ARUN_DSN's own database: the ext lines above judge it already
         }
-        if unread.contains(d) {
+        if !exists.contains(d) {
+            r.fail("ext", &format!("{d} is named in ARUN_PG_JUDGE but no such database exists on this server"));
+        } else if unread.contains(d) {
             r.fail("ext", &format!("{d} is named in ARUN_PG_JUDGE but could not be read: its extensions were not judged"));
         } else {
-            r.skip("ext", &format!("{d} (ARUN_PG_JUDGE) holds none of the declared extensions, or does not exist"));
+            r.skip("ext", &format!("{d} (ARUN_PG_JUDGE) holds none of the declared extensions: nothing to judge"));
         }
     }
     let unread: Vec<String> = unread.into_iter().filter(|d| !judge.contains(d)).collect();
@@ -189,7 +200,10 @@ async fn server(r: &mut Report, db: &arun::pg::Client, dsn: &str) {
     let tag = docker(&["image", "inspect", &want.image]).await.ok().and_then(|o| serde_json::from_str::<serde_json::Value>(&o).ok()).and_then(|v| v.get(0).cloned());
     let tag_id = tag.as_ref().and_then(|t| t.get("Id")).and_then(|v| v.as_str());
     let labels = tag.as_ref().and_then(|t| t.pointer("/Config/Labels")).and_then(|v| v.as_object()).map(pgdesign::labels).unwrap_or_default();
-    r.verdict("image", pgdesign::image(c, &want.image, &s("/Config/Image"), &s("/Image"), tag_id, &want.extensions, &labels));
+    r.verdict("image", pgdesign::image(c, &want.image, &s("/Config/Image"), &s("/Image"), tag_id));
+    if tag_id.is_some() {
+        r.verdict("image", pgdesign::provenance(&want.image, &want.extensions, &labels));
+    }
 }
 
 /// (database, extension, installed version) for every other database this user may connect to; and those it could not.
