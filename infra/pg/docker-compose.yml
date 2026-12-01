@@ -3,9 +3,20 @@
 #
 #   docker compose -f infra/pg/docker-compose.yml --env-file ~/.arun/pg.env up -d
 #
-# pg.env (written by install.sh, 0600) holds POSTGRES_PASSWORD; ARUN_PG_PORT / ARUN_PG_CONTAINER / ARUN_PG_IMAGE
-# override the defaults below. Loopback only. No `build:` (see the Dockerfile): the image is built explicitly.
-name: ${ARUN_PG_CONTAINER:-arun-pg}
+# pg.env (written by install.sh, 0600) holds POSTGRES_PASSWORD, and any of these overrides (defaults below):
+#   ARUN_PG_PORT       the loopback port it is published on (5432)
+#   ARUN_PG_CONTAINER  the container's name (arun-pg)
+#   ARUN_PG_IMAGE      the image it runs (arun/pg:18)
+#   ARUN_PG_PROJECT    the compose project (arun-pg), and so its network (<project>_default): FIXED, never derived from
+#                      the container or the directory, so moving this file or renaming the container moves no network
+#   ARUN_PG_DATA       an EXISTING data dir to run on (a bind, absolute path). Unset: the named volume
+#                      <container>-data, which a fresh install starts empty. The dir is the image's postgres user's
+#                      (uid 999, mode 0700), as an existing server's already is: one owned by you is unreadable to the
+#                      server (the image's entrypoint loops on "mkdir: cannot create directory", measured)
+#   POSTGRES_USER / POSTGRES_DB   the bootstrap role and database initdb makes (arun / arun); on an existing data dir
+#                      initdb does not run, and they name what the healthcheck asks for
+# Loopback only. No `build:` (see the Dockerfile): the image is built explicitly.
+name: ${ARUN_PG_PROJECT:-arun-pg}
 services:
   pg:
     image: ${ARUN_PG_IMAGE:-arun/pg:18}
@@ -13,17 +24,17 @@ services:
     restart: unless-stopped
     shm_size: 512mb
     environment:
-      POSTGRES_USER: arun
+      POSTGRES_USER: ${POSTGRES_USER:-arun}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is set in pg.env}
-      POSTGRES_DB: arun
+      POSTGRES_DB: ${POSTGRES_DB:-arun}
     # every agent holds a few connections (its hub session, LISTENs); the default 100 runs out early
     command: ["postgres", "-c", "max_connections=300"]
     ports:
       - "127.0.0.1:${ARUN_PG_PORT:-5432}:5432"
     volumes:
-      - data:/var/lib/postgresql
+      - ${ARUN_PG_DATA:-data}:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U arun -d arun"]   # TCP: the image's first-boot server is socket-only
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]   # TCP: the image's first-boot server is socket-only
       interval: 5s
       timeout: 5s
       retries: 12

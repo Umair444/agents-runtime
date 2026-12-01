@@ -101,12 +101,17 @@ impl Report {
 }
 
 /// The server against its declared design (infra/pg): the extensions it offers, its `-c` settings, that it listens on
-/// loopback alone, and, when it is the runtime's own container (ARUN_PG_CONTAINER), the image it runs. Read-only.
+/// loopback alone, and, when it is the runtime's own container (ARUN_PG_CONTAINER), exactly the declared bindings, its
+/// compose project and the image it runs. ARUN_PG_JUDGE (comma-separated databases, a client's own on the shared
+/// server) judges the extension versions installed there instead of only reporting them. Read-only.
 async fn server(r: &mut Report, db: &arun::pg::Client, dsn: &str) {
-    let want = match crate::pgdesign::declared() {
+    let cfg: Option<tokio_postgres::Config> = dsn.parse().ok();
+    let port = cfg.as_ref().and_then(|c| c.get_ports().first().copied()).unwrap_or(5432);
+    let want = match crate::pgdesign::declared(port) {
         Ok(d) => d,
         Err(e) => return r.fail("design", &format!("infra/pg compiled into this binary does not parse: {e}")),
     };
+    let judge: Vec<String> = crate::var("ARUN_PG_JUDGE").map(|v| v.split(',').map(|d| d.trim().to_string()).filter(|d| !d.is_empty()).collect()).unwrap_or_default();
     // extensions: offered by the server, installed at that version here; another database's version is reported
     let names: Vec<String> = want.extensions.iter().map(|(n, _)| n.clone()).collect();
     let q = "SELECT name, default_version, installed_version FROM pg_available_extensions WHERE name = ANY($1)";
@@ -117,9 +122,25 @@ async fn server(r: &mut Report, db: &arun::pg::Client, dsn: &str) {
     let (elsewhere, unread) = installed_elsewhere(db, dsn, &names).await;
     for (name, v) in &want.extensions {
         let a = avail.iter().find(|(n, _, _)| n == name);
-        let other: Vec<(String, String)> = elsewhere.iter().filter(|(_, e, ver)| e == name && ver != v).map(|(d, _, ver)| (d.clone(), ver.clone())).collect();
+        let other: Vec<(String, String)> =
+            elsewhere.iter().filter(|(d, e, ver)| e == name && ver != v && !judge.contains(d)).map(|(d, _, ver)| (d.clone(), ver.clone())).collect();
         r.verdict("ext", pgdesign::extension(name, v, a.and_then(|x| x.1.as_deref()), a.and_then(|x| x.2.as_deref()), &other));
+        for (d, _, ver) in elsewhere.iter().filter(|(d, e, _)| e == name && judge.contains(d)) {
+            r.verdict("ext", pgdesign::judged(name, v, d, ver));
+        }
     }
+    let here = db.query_one("SELECT current_database()", &[]).await.map(|row| row.get::<_, String>(0)).ok();
+    for d in judge.iter().filter(|d| !elsewhere.iter().any(|(e, _, _)| e == *d)) {
+        if here.as_deref() == Some(d.as_str()) {
+            continue;   // ARUN_DSN's own database: the ext lines above judge it already
+        }
+        if unread.contains(d) {
+            r.fail("ext", &format!("{d} is named in ARUN_PG_JUDGE but could not be read: its extensions were not judged"));
+        } else {
+            r.skip("ext", &format!("{d} (ARUN_PG_JUDGE) holds none of the declared extensions, or does not exist"));
+        }
+    }
+    let unread: Vec<String> = unread.into_iter().filter(|d| !judge.contains(d)).collect();
     if !unread.is_empty() {
         r.skip("ext", &format!("not checked: installed versions in {} (could not connect)", unread.join(", ")));
     }
@@ -129,8 +150,6 @@ async fn server(r: &mut Report, db: &arun::pg::Client, dsn: &str) {
         r.verdict("setting", pgdesign::setting(k, v, got.as_ref().map(|(a, b)| (a.as_str(), b.as_str()))));
     }
     // where it listens, and what it runs: from docker when it is the runtime's own container, else from the server
-    let cfg: Option<tokio_postgres::Config> = dsn.parse().ok();
-    let port = cfg.as_ref().and_then(|c| c.get_ports().first().copied()).unwrap_or(5432);
     let host = match cfg.as_ref().and_then(|c| c.get_hosts().first().cloned()) {
         Some(tokio_postgres::config::Host::Tcp(h)) => h,
         Some(tokio_postgres::config::Host::Unix(p)) => p.display().to_string(),
@@ -163,10 +182,14 @@ async fn server(r: &mut Report, db: &arun::pg::Client, dsn: &str) {
             published.push((ip.to_string(), b.get("HostPort").and_then(|v| v.as_str()).unwrap_or("").to_string()));
         }
     }
-    r.verdict("listen", pgdesign::bindings(c, &published, port));
+    r.verdict("listen", pgdesign::bindings(c, &want.ports, &published, port));
     let s = |p: &str| inspect.pointer(p).and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let tag_id = docker(&["image", "inspect", "--format", "{{.Id}}", &want.image]).await.ok().map(|o| o.trim().to_string());
-    r.verdict("image", pgdesign::image(c, &want.image, &s("/Config/Image"), &s("/Image"), tag_id.as_deref()));
+    let label = |k: &str| inspect.pointer("/Config/Labels").and_then(|l| l.get(k)).and_then(|v| v.as_str()).map(str::to_string);
+    r.verdict("compose", pgdesign::compose_tie(c, &want.project, label("com.docker.compose.project").as_deref(), label("com.docker.compose.service").as_deref()));
+    let tag = docker(&["image", "inspect", &want.image]).await.ok().and_then(|o| serde_json::from_str::<serde_json::Value>(&o).ok()).and_then(|v| v.get(0).cloned());
+    let tag_id = tag.as_ref().and_then(|t| t.get("Id")).and_then(|v| v.as_str());
+    let labels = tag.as_ref().and_then(|t| t.pointer("/Config/Labels")).and_then(|v| v.as_object()).map(pgdesign::labels).unwrap_or_default();
+    r.verdict("image", pgdesign::image(c, &want.image, &s("/Config/Image"), &s("/Image"), tag_id, &want.extensions, &labels));
 }
 
 /// (database, extension, installed version) for every other database this user may connect to; and those it could not.

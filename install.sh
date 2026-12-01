@@ -15,7 +15,8 @@
 #   7. arun doctor     every check green, or the line saying what is not
 # It never runs sudo: a step that needs root is printed for you to run. It asks before downloading a toolchain
 # (--yes answers yes). Settings, all optional: ARUN_HOME (~/.arun), ARUN_DSN (your own server), ARUN_PG_PORT (5432),
-# ARUN_PG_CONTAINER (arun-pg), ARUN_PG_IMAGE (arun/pg:18), ARUN_REF (the tag to build), ARUN_INSTALL_ROOT (~/.cargo),
+# ARUN_PG_CONTAINER (arun-pg), ARUN_PG_IMAGE (arun/pg:18), ARUN_PG_PROJECT (the existing container's compose project,
+# else arun-pg), ARUN_PG_DATA (an existing data dir; unset: a named volume), ARUN_REF (the tag to build), ARUN_INSTALL_ROOT (~/.cargo),
 # and any runtime setting `arun help run` lists (recorded in arun.env by `arun init`).
 set -euo pipefail
 
@@ -102,7 +103,12 @@ else
     (umask 077; printf 'POSTGRES_PASSWORD=%s\n' "$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')" > "$pgenv")
   fi
   pw=$(sed -n 's/^POSTGRES_PASSWORD=//p' "$pgenv")
-  export ARUN_PG_PORT ARUN_PG_CONTAINER ARUN_PG_IMAGE
+  # the compose project is fixed, never derived: a container this file started before keeps the project it has (until
+  # 1.7 the project followed the container's name), else arun-pg
+  : "${ARUN_PG_PROJECT:=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$ARUN_PG_CONTAINER" 2>/dev/null || true)}"
+  ARUN_PG_PROJECT=${ARUN_PG_PROJECT:-arun-pg}
+  export ARUN_PG_PORT ARUN_PG_CONTAINER ARUN_PG_IMAGE ARUN_PG_PROJECT
+  [ -z "${ARUN_PG_DATA:-}" ] || export ARUN_PG_DATA
   compose() { docker compose -f "$SRC/infra/pg/docker-compose.yml" --env-file "$pgenv" "$@"; }
   if ! docker image inspect "$ARUN_PG_IMAGE" >/dev/null 2>&1; then
     say "building $ARUN_PG_IMAGE (Postgres 18 + pgvector + PostGIS + AGE; several minutes, once)"
@@ -132,8 +138,9 @@ else
   # it. `arun init` keeps these lines.
   envf=$ARUN_HOME/arun.env
   rm -f "$envf.tmp"
-  (umask 077; { grep -v -e '^ARUN_PG_CONTAINER=' -e '^ARUN_PG_IMAGE=' "$envf" 2>/dev/null || true
-               echo "ARUN_PG_CONTAINER=$ARUN_PG_CONTAINER"; echo "ARUN_PG_IMAGE=$ARUN_PG_IMAGE"; } > "$envf.tmp")
+  (umask 077; { grep -v -e '^ARUN_PG_CONTAINER=' -e '^ARUN_PG_IMAGE=' -e '^ARUN_PG_PROJECT=' -e '^ARUN_PG_PORT=' "$envf" 2>/dev/null || true
+               echo "ARUN_PG_CONTAINER=$ARUN_PG_CONTAINER"; echo "ARUN_PG_IMAGE=$ARUN_PG_IMAGE"
+               echo "ARUN_PG_PROJECT=$ARUN_PG_PROJECT"; echo "ARUN_PG_PORT=$ARUN_PG_PORT"; } > "$envf.tmp")
   mv "$envf.tmp" "$envf"
   say "database server $ARUN_PG_CONTAINER healthy on 127.0.0.1:$ARUN_PG_PORT (password in $pgpass; container named in $envf)"
 fi

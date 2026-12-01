@@ -167,7 +167,9 @@ const COMMANDS: &[Cmd] = &[
         detail: "Prints one ok/FAIL line per check; exits 1 if any check fails. Writes nothing.\n  \
                  The server is judged against infra/pg (compiled in): the extensions it offers at the declared versions,\n  \
                  its -c settings, loopback-only listening, and, for the runtime's own container (ARUN_PG_CONTAINER),\n  \
-                 the image it runs. A fact doctor cannot observe is a `--` line saying why, never ok.",
+                 exactly the declared port bindings, its compose project, and the image it runs (provenance from the\n  \
+                 image's arun.pg.* labels; an image without them is said to be unchecked). A fact doctor cannot\n  \
+                 observe is a `--` line saying why, never ok.",
         args: (0, 0),
         flags: &[],
         switches: &[],
@@ -180,6 +182,9 @@ const COMMANDS: &[Cmd] = &[
             ROOTS,
             "ARUN_PG_CONTAINER     the runtime's own database container (install.sh records it); unset = not judged by docker",
             "ARUN_PG_IMAGE         the image that container should run (default: infra/pg's, arun/pg:18)",
+            "ARUN_PG_PROJECT       the compose project that container belongs to (default arun-pg)",
+            "ARUN_PG_PORT          the declared host port (default: the port ARUN_DSN reaches)",
+            "ARUN_PG_JUDGE         databases (comma-separated) whose installed extension versions are judged, not only reported",
         ],
     },
 ];

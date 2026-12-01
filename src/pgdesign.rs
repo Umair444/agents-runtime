@@ -4,7 +4,8 @@
 //!   Dockerfile          LABEL arun.pg.<extension>_version="<v>"   the extension versions the image carries
 //!   docker-compose.yml  image / container_name                     the runtime's own server (ARUN_PG_IMAGE / _CONTAINER)
 //!                       command: [..., "-c", "<name>=<value>"]    the server settings it runs with
-//!                       ports: ["<host ip>:<port>:5432"]          where it is published (loopback only)
+//!                       ports: ["<host ip>:<port>:5432"]          where it is published: exactly there, loopback only
+//!                       name: ${ARUN_PG_PROJECT:-..}              the compose project the container must belong to
 //!
 //! Each verdict is Ok, Fail, or NotChecked (a fact doctor could not observe, and why): never ok without observing.
 
@@ -25,11 +26,12 @@ pub struct Design {
     pub extensions: Vec<(String, String)>,
     /// (name, value) of every `-c name=value` on the compose command line
     pub settings: Vec<(String, String)>,
-    /// the host addresses the compose file publishes the server on
-    pub host_ips: Vec<String>,
-    /// the image and container name, with the variables that override them resolved
+    /// (host address, host port) of every binding the compose file publishes the server on
+    pub ports: Vec<(String, String)>,
+    /// the image, container name and compose project, with the variables that override them resolved
     pub image: String,
     pub container: String,
+    pub project: String,
 }
 
 /// The design, from the two files' text; `env` resolves `${NAME:-default}` (the image and container overrides).
@@ -47,6 +49,7 @@ pub fn parse(dockerfile: &str, compose: &str, env: &dyn Fn(&str) -> Option<Strin
         return Err("the Dockerfile declares no arun.pg.<extension>_version label".into());
     }
     let key = |k: &str| compose.lines().find_map(|l| l.trim().strip_prefix(k).map(|v| interpolate(v.trim().trim_matches('"'), env)));
+    let project = compose.lines().find_map(|l| l.strip_prefix("name:").map(|v| interpolate(v.trim().trim_matches('"'), env))).ok_or("the compose file names no project (a top-level name:)")?;
     let image = key("image:").ok_or("the compose file names no image")?;
     let container = key("container_name:").ok_or("the compose file names no container_name")?;
     let mut settings = Vec::new();
@@ -58,22 +61,28 @@ pub fn parse(dockerfile: &str, compose: &str, env: &dyn Fn(&str) -> Option<Strin
         }
     }
     // the items of the `ports:` list: "<ip>:<host port>:<container port>" (no ip = every address)
-    let mut host_ips = Vec::new();
+    let mut ports = Vec::new();
     let mut lines = compose.lines().skip_while(|l| l.trim() != "ports:").skip(1);
     while let Some(item) = lines.next().and_then(|l| l.trim().strip_prefix("- ")) {
         let p = interpolate(item.split(" #").next().unwrap_or("").trim().trim_matches('"'), env);
         let parts: Vec<&str> = p.split(':').collect();
-        host_ips.push(if parts.len() >= 3 { parts[..parts.len() - 2].join(":").trim_matches(['[', ']']).to_string() } else { "0.0.0.0".into() });
+        let (ip, host) = match parts.len() {
+            n if n >= 3 => (parts[..n - 2].join(":").trim_matches(['[', ']']).to_string(), parts[n - 2].to_string()),
+            2 => ("0.0.0.0".to_string(), parts[0].to_string()),
+            _ => return Err(format!("the compose port {p:?} names no host port (docker would pick one)")),
+        };
+        ports.push((ip, host));
     }
-    if host_ips.is_empty() {
+    if ports.is_empty() {
         return Err("the compose file publishes no port".into());
     }
-    std::result::Result::Ok(Design { extensions, settings, host_ips, image, container })
+    std::result::Result::Ok(Design { extensions, settings, ports, image, container, project })
 }
 
-/// The design compiled into this binary, its image and container as this environment names them.
-pub fn declared() -> Result<Design, String> {
-    parse(DOCKERFILE, COMPOSE, &crate::var)
+/// The design compiled into this binary, its image, container, project and port as this environment names them. The
+/// port: ARUN_PG_PORT when set, else `dsn_port` (the port ARUN_DSN reaches), never a default the host did not choose.
+pub fn declared(dsn_port: u16) -> Result<Design, String> {
+    parse(DOCKERFILE, COMPOSE, &|k| crate::var(k).or_else(|| (k == "ARUN_PG_PORT").then(|| dsn_port.to_string())))
 }
 
 /// Compose's `${NAME:-default}` and `${NAME:?message}` (the message is dropped: the value is empty).
@@ -126,21 +135,41 @@ pub fn setting(name: &str, want: &str, got: Option<(&str, &str)>) -> Verdict {
     }
 }
 
-/// The runtime's own container: every published binding is on a loopback address, and the DSN's port is one of them.
-pub fn bindings(container: &str, published: &[(String, String)], dsn_port: u16) -> Verdict {
+/// The runtime's own container: its published bindings are EXACTLY the declared ones (`declared`, from the compose
+/// ports), every one on a loopback address, and the DSN's port is one of them.
+pub fn bindings(container: &str, declared: &[(String, String)], published: &[(String, String)], dsn_port: u16) -> Verdict {
+    let show = |v: &[(String, String)]| v.iter().map(|(ip, p)| format!("{ip}:{p}")).collect::<Vec<_>>().join(", ");
     if published.is_empty() {
         return Fail(format!("{container} publishes no port"));
     }
-    let wide: Vec<String> = published.iter().filter(|(ip, _)| !loopback(ip)).map(|(ip, p)| format!("{ip}:{p}")).collect();
+    let wide: Vec<(String, String)> = published.iter().filter(|(ip, _)| !loopback(ip)).cloned().collect();
     if !wide.is_empty() {
-        return Fail(format!("{container} is published beyond loopback: {}", wide.join(", ")));
+        return Fail(format!("{container} is published beyond loopback: {}", show(&wide)));
+    }
+    let (mut got, mut want) = (published.to_vec(), declared.to_vec());
+    got.sort();
+    got.dedup();
+    want.sort();
+    want.dedup();
+    if got != want {
+        return Fail(format!("{container} is published on {}, declared {} (infra/pg ports, ARUN_PG_PORT)", show(&got), show(&want)));
     }
     if !published.iter().any(|(_, p)| p.parse() == std::result::Result::Ok(dsn_port)) {
         let l: Vec<&str> = published.iter().map(|(_, p)| p.as_str()).collect();
         return Fail(format!("ARUN_DSN reaches port {dsn_port}, but {container} is published on {}: ARUN_DSN is another server", l.join(", ")));
     }
-    let l: Vec<String> = published.iter().map(|(ip, p)| format!("{ip}:{p}")).collect();
-    Ok(format!("{container} published on loopback only ({})", l.join(", ")))
+    Ok(format!("{container} published exactly as declared, loopback only ({})", show(&got)))
+}
+
+/// The container is the one this compose file manages: docker's compose labels name the declared project (ARUN_PG_PROJECT)
+/// and the service `pg`. Another project's container of the same name is another recipe's server; None = not a compose one.
+pub fn compose_tie(container: &str, project: &str, got_project: Option<&str>, got_service: Option<&str>) -> Verdict {
+    match (got_project, got_service) {
+        (None, _) => Fail(format!("{container} was not started by docker compose (no project label): infra/pg does not manage it")),
+        (Some(p), _) if p != project => Fail(format!("{container} belongs to compose project {p}, declared {project} (ARUN_PG_PROJECT={p} if that server is this one)")),
+        (_, Some(s)) if s != "pg" => Fail(format!("{container} is compose service {s} in {project}, declared pg")),
+        _ => Ok(format!("{container} is service pg of compose project {project}")),
+    }
 }
 
 /// A server that is not the runtime's own container, judged from what it says of itself: the addresses it listens on
@@ -162,18 +191,62 @@ pub fn listening(listen_addresses: &str, server_addr: Option<&str>, dsn_host: &s
 
 /// The runtime's own container runs the declared image (`running` = its Config.Image, `running_id` = its image ID),
 /// and the binary under it: the tag's current ID (`tag_id`, None = the tag is not on this host) is the one it runs.
-pub fn image(container: &str, want: &str, running: &str, running_id: &str, tag_id: Option<&str>) -> Verdict {
+/// Provenance is judged by what the image says of itself, never by which file built it: `labels` = the image's
+/// (extension, version) from its arun.pg.* labels. Present, they must be the declared ones; absent (an image built from
+/// another recipe, such as a client's older copy) provenance is NOT CHECKED and said so, and what the server actually
+/// carries is judged by the ext lines (the versions the server offers and holds).
+pub fn image(container: &str, want: &str, running: &str, running_id: &str, tag_id: Option<&str>, declared: &[(String, String)], labels: &[(String, String)]) -> Verdict {
     let short = |s: &str| s.trim_start_matches("sha256:").chars().take(12).collect::<String>();
     match tag_id {
-        _ if running != want => Fail(format!("{container} runs {running}, declared {want} (ARUN_PG_IMAGE)")),
-        None => NotChecked(format!("{container} runs {want}, but that tag is not on this host: the binary cannot be compared")),
-        Some(t) if t != running_id => Fail(format!(
-            "{container} runs {} but {want} is now {}: the tag moved after the container was created (a recreate swaps the binary)",
-            short(running_id),
-            short(t)
-        )),
-        Some(_) => Ok(format!("{container} runs {want} ({})", short(running_id))),
+        _ if running != want => return Fail(format!("{container} runs {running}, declared {want} (ARUN_PG_IMAGE)")),
+        None => return NotChecked(format!("{container} runs {want}, but that tag is not on this host: the binary cannot be compared")),
+        Some(t) if t != running_id => {
+            return Fail(format!(
+                "{container} runs {} but {want} is now {}: the tag moved after the container was created (a recreate swaps the binary)",
+                short(running_id),
+                short(t)
+            ))
+        }
+        Some(_) => {}
     }
+    let mut bad = Vec::new();
+    for (n, v) in declared {
+        match labels.iter().find(|(l, _)| l == n) {
+            Some((_, lv)) if lv != v => bad.push(format!("{n} {lv} (declared {v})")),
+            None if !labels.is_empty() => bad.push(format!("{n} unlabelled (declared {v})")),
+            _ => {}
+        }
+    }
+    if !bad.is_empty() {
+        return Fail(format!("{container} runs {want} ({}), whose labels say {}: built from another revision of infra/pg", short(running_id), bad.join(", ")));
+    }
+    if labels.is_empty() {
+        return Ok(format!(
+            "{container} runs {want} ({}); provenance not checked: the image carries no arun.pg.* labels (built from another recipe), the ext lines judge what it serves",
+            short(running_id)
+        ));
+    }
+    Ok(format!("{container} runs {want} ({}), labelled as declared", short(running_id)))
+}
+
+/// An extension installed in a database whose versions are judged (ARUN_PG_JUDGE: a client's own databases on the
+/// shared server): its installed version is the declared one.
+pub fn judged(name: &str, want: &str, db: &str, got: &str) -> Verdict {
+    if got == want {
+        Ok(format!("{name} {got} in {db}"))
+    } else {
+        Fail(format!("{name} in {db} is {got}, declared {want} (ALTER EXTENSION {name} UPDATE there)"))
+    }
+}
+
+/// The image's arun.pg.<extension>_version labels, from `docker image inspect`'s Config.Labels.
+pub fn labels(l: &serde_json::Map<String, serde_json::Value>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = l
+        .iter()
+        .filter_map(|(k, v)| Some((k.strip_prefix("arun.pg.")?.strip_suffix("_version")?.to_string(), v.as_str()?.to_string())))
+        .collect();
+    out.sort();
+    out
 }
 
 #[cfg(test)]
@@ -191,15 +264,32 @@ mod tests {
         ext.sort();
         assert_eq!(ext, ["age", "postgis", "vector"]);
         assert_eq!(d.settings, [("max_connections".to_string(), "300".to_string())]);
-        assert_eq!(d.host_ips, ["127.0.0.1"]);
-        assert_eq!((d.image.as_str(), d.container.as_str()), ("arun/pg:18", "arun-pg"));
+        assert_eq!(d.ports, [("127.0.0.1".to_string(), "5432".to_string())]);
+        assert_eq!((d.image.as_str(), d.container.as_str(), d.project.as_str()), ("arun/pg:18", "arun-pg", "arun-pg"));
+        // a client's existing server (astryx's genesis-pg): every name it already has is an override, none is derived
         let over = |k: &str| match k {
             "ARUN_PG_IMAGE" => Some("x/pg:1".to_string()),
             "ARUN_PG_CONTAINER" => Some("c1".to_string()),
+            "ARUN_PG_PROJECT" => Some("pg".to_string()),
+            "ARUN_PG_PORT" => Some("5544".to_string()),
             _ => None,
         };
         let d = parse(DOCKERFILE, COMPOSE, &over).unwrap();
-        assert_eq!((d.image.as_str(), d.container.as_str()), ("x/pg:1", "c1"));
+        assert_eq!((d.image.as_str(), d.container.as_str(), d.project.as_str()), ("x/pg:1", "c1", "pg"));
+        assert_eq!(d.ports, [("127.0.0.1".to_string(), "5544".to_string())]);
+    }
+
+    #[test]
+    fn the_shipped_compose_runs_on_an_existing_server() {
+        // a client's existing server is run by THIS file through overrides alone: its data dir (a bind; unset, the named
+        // volume a fresh install starts empty), a fixed project (never the container's or the directory's name), its
+        // bootstrap role and database, and a healthcheck that asks for those, not for arun's
+        assert!(COMPOSE.contains("- ${ARUN_PG_DATA:-data}:/var/lib/postgresql"), "the data dir");
+        assert!(COMPOSE.contains("\nvolumes:\n  data:\n    name: ${ARUN_PG_CONTAINER:-arun-pg}-data"), "a fresh install's volume keeps its name");
+        assert!(COMPOSE.lines().any(|l| l == "name: ${ARUN_PG_PROJECT:-arun-pg}"), "the project");
+        assert!(COMPOSE.contains("POSTGRES_USER: ${POSTGRES_USER:-arun}") && COMPOSE.contains("POSTGRES_DB: ${POSTGRES_DB:-arun}"));
+        let health = COMPOSE.lines().find(|l| l.contains("pg_isready")).unwrap();
+        assert!(health.contains("$${POSTGRES_USER}") && health.contains("$${POSTGRES_DB}") && !health.contains("-U arun"), "{health}");
     }
 
     #[test]
@@ -214,14 +304,17 @@ mod tests {
     #[test]
     fn a_compose_file_is_parsed_by_its_own_rules() {
         let df = "LABEL arun.pg.vector_version=\"1.0\" \\\n      arun.pg.age_version=\"2.0\"\n";
-        let c = "services:\n  pg:\n    image: ${IMG:-a/b:1}\n    container_name: pgx\n    command: [\"postgres\", \"-c\", \"max_connections=50\", \"-c\", \"shared_buffers=1GB\"]   # why\n    ports:\n      - \"5432:5432\"\n      - \"[::1]:${P:-5}:5432\"\n    volumes:\n      - data:/x\n";
+        let c = "name: ${PROJ:-proj}\nservices:\n  pg:\n    image: ${IMG:-a/b:1}\n    container_name: pgx\n    command: [\"postgres\", \"-c\", \"max_connections=50\", \"-c\", \"shared_buffers=1GB\"]   # why\n    ports:\n      - \"5432:5432\"\n      - \"[::1]:${P:-5}:5432\"\n    volumes:\n      - data:/x\n";
         let d = parse(df, c, &|k| (k == "P").then(|| "9".to_string())).unwrap();
         assert_eq!(d.extensions, [("vector".into(), "1.0".into()), ("age".into(), "2.0".into())]);
         assert_eq!(d.settings.len(), 2);
-        assert_eq!(d.host_ips, ["0.0.0.0", "::1"], "a bare port is every address");
-        assert_eq!(d.image, "a/b:1");
+        let pp = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        assert_eq!(d.ports, pp(&[("0.0.0.0", "5432"), ("::1", "9")]), "a bare port is every address");
+        assert_eq!((d.image.as_str(), d.project.as_str()), ("a/b:1", "proj"));
         assert!(parse("FROM x\n", c, &none).is_err(), "no labels: no design");
-        assert!(parse(df, "services:\n  pg:\n    image: x\n    container_name: y\n", &none).is_err(), "no ports");
+        assert!(parse(df, "name: p\nservices:\n  pg:\n    image: x\n    container_name: y\n", &none).is_err(), "no ports");
+        assert!(parse(df, &c.replace("name: ${PROJ:-proj}\n", ""), &none).is_err(), "no project name: compose would derive one from the directory");
+        assert!(parse(df, &c.replace("\"5432:5432\"", "\"5432\""), &none).is_err(), "a container port alone: docker picks the host port");
     }
 
     #[test]
@@ -245,12 +338,33 @@ mod tests {
     #[test]
     fn binding_verdicts() {
         let b = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
-        assert!(matches!(bindings("c", &b(&[("127.0.0.1", "5432")]), 5432), Ok(_)));
-        assert!(matches!(bindings("c", &b(&[("127.0.0.1", "5432"), ("::1", "5432")]), 5432), Ok(_)));
-        assert!(matches!(bindings("c", &b(&[("0.0.0.0", "5432")]), 5432), Fail(m) if m.contains("beyond loopback")));
-        assert!(matches!(bindings("c", &b(&[("127.0.0.1", "5432"), ("192.168.1.5", "5432")]), 5432), Fail(_)));
-        assert!(matches!(bindings("c", &b(&[("127.0.0.1", "5433")]), 5432), Fail(m) if m.contains("another server")));
-        assert!(matches!(bindings("c", &[], 5432), Fail(_)));
+        let lo = b(&[("127.0.0.1", "5432")]);
+        assert!(matches!(bindings("c", &lo, &lo, 5432), Ok(m) if m.contains("exactly as declared")));
+        assert!(matches!(bindings("c", &lo, &b(&[("0.0.0.0", "5432")]), 5432), Fail(m) if m.contains("beyond loopback")));
+        assert!(matches!(bindings("c", &lo, &b(&[("127.0.0.1", "5432"), ("192.168.1.5", "5432")]), 5432), Fail(_)));
+        // loopback, but not what the compose file declares: an extra binding, another port, another loopback address
+        assert!(matches!(bindings("c", &lo, &b(&[("127.0.0.1", "5432"), ("::1", "5432")]), 5432), Fail(m) if m.contains("declared 127.0.0.1:5432")));
+        assert!(matches!(bindings("c", &lo, &b(&[("127.0.0.1", "5432"), ("127.0.0.1", "6000")]), 5432), Fail(m) if m.contains("declared")));
+        assert!(matches!(bindings("c", &lo, &b(&[("127.0.0.2", "5432")]), 5432), Fail(m) if m.contains("declared")));
+        let two = b(&[("127.0.0.1", "5432"), ("::1", "5432")]);
+        assert!(matches!(bindings("c", &two, &b(&[("::1", "5432"), ("127.0.0.1", "5432")]), 5432), Ok(_)), "order is not drift");
+        let other = b(&[("127.0.0.1", "5433")]);
+        assert!(matches!(bindings("c", &other, &other, 5432), Fail(m) if m.contains("another server")));
+        assert!(matches!(bindings("c", &lo, &[], 5432), Fail(_)));
+    }
+
+    #[test]
+    fn compose_tie_verdicts() {
+        assert!(matches!(compose_tie("genesis-pg", "pg", Some("pg"), Some("pg")), Ok(_)));
+        assert!(matches!(compose_tie("genesis-pg", "arun-pg", Some("pg"), Some("pg")), Fail(m) if m.contains("ARUN_PG_PROJECT=pg")));
+        assert!(matches!(compose_tie("c", "p", None, None), Fail(m) if m.contains("not started by docker compose")));
+        assert!(matches!(compose_tie("c", "p", Some("p"), Some("db")), Fail(m) if m.contains("service db")));
+    }
+
+    #[test]
+    fn judged_verdicts() {
+        assert!(matches!(judged("age", "1.8.0", "astryx", "1.8.0"), Ok(_)));
+        assert!(matches!(judged("vector", "0.8.6", "astryx", "0.8.4"), Fail(m) if m.contains("astryx is 0.8.4")));
     }
 
     #[test]
@@ -264,9 +378,24 @@ mod tests {
 
     #[test]
     fn image_verdicts() {
-        assert!(matches!(image("c", "a/pg:18", "a/pg:18", "sha256:aa", Some("sha256:aa")), Ok(_)));
-        assert!(matches!(image("c", "a/pg:18", "b/pg:18", "sha256:aa", Some("sha256:aa")), Fail(m) if m.contains("runs b/pg:18")));
-        assert!(matches!(image("c", "a/pg:18", "a/pg:18", "sha256:aa", Some("sha256:bb")), Fail(m) if m.contains("tag moved")));
-        assert!(matches!(image("c", "a/pg:18", "a/pg:18", "sha256:aa", None), NotChecked(_)));
+        let v = |x: &[(&str, &str)]| x.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        let want = v(&[("age", "1.8.0"), ("vector", "0.8.6")]);
+        let img = |run: &str, id: &str, tag: Option<&str>, l: &[(String, String)]| image("c", "a/pg:18", run, id, tag, &want, l);
+        assert!(matches!(img("a/pg:18", "sha256:aa", Some("sha256:aa"), &want), Ok(m) if m.contains("labelled as declared")));
+        assert!(matches!(img("b/pg:18", "sha256:aa", Some("sha256:aa"), &want), Fail(m) if m.contains("runs b/pg:18")));
+        assert!(matches!(img("a/pg:18", "sha256:aa", Some("sha256:bb"), &want), Fail(m) if m.contains("tag moved")));
+        assert!(matches!(img("a/pg:18", "sha256:aa", None, &want), NotChecked(_)));
+        // another revision of this recipe: its labels disagree, or miss an extension this one declares
+        assert!(matches!(img("a/pg:18", "sha256:aa", Some("sha256:aa"), &v(&[("age", "1.7.0"), ("vector", "0.8.6")])), Fail(m) if m.contains("age 1.7.0")));
+        assert!(matches!(img("a/pg:18", "sha256:aa", Some("sha256:aa"), &v(&[("vector", "0.8.6")])), Fail(m) if m.contains("age unlabelled")));
+        // another recipe (no arun.pg.* labels, such as astryx's org.astryx.pg.*): provenance said to be unchecked
+        assert!(matches!(img("a/pg:18", "sha256:aa", Some("sha256:aa"), &[]), Ok(m) if m.contains("provenance not checked")));
+    }
+
+    #[test]
+    fn image_labels_are_read_by_their_prefix() {
+        let l: serde_json::Value = serde_json::json!({"arun.pg.age_version": "1.8.0", "org.astryx.pg.vector_version": "0.8.6",
+                                                     "arun.pg.vector_version": "0.8.6", "maintainer": "x"});
+        assert_eq!(labels(l.as_object().unwrap()), [("age".to_string(), "1.8.0".to_string()), ("vector".to_string(), "0.8.6".to_string())]);
     }
 }

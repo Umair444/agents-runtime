@@ -9,6 +9,9 @@
 #     version a fresh build fails at apt, loudly: bump the pin together with its LABEL below, never drop it.
 #   * AGE is never in shared_preload_libraries (a broken .so would stop the server): `LOAD 'age'` per session, and
 #     its extension in a database of its own, so a dump of any other database never depends on it.
+# One recipe: a client that ran its own copy of this file (astryx's infra/pg, labelled org.astryx.pg.*) keeps its running
+# server; `arun doctor` judges that image by what it serves (the ext lines: versions offered and installed) and says its
+# provenance is not checked, since it carries no arun.pg.* labels. Its next rebuild is from this file.
 
 FROM postgres:18-bookworm@sha256:afc7e2d441324c0388fa80c3d24f733b4194a4eb7f47dd8ee2b08eb1a24a647c AS agebuild
 # the server headers are pinned to the base image's own server: headers newer than the server build an age.so that

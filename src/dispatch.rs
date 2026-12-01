@@ -441,15 +441,25 @@ async fn put_in(db: &pg::Client, client: &crate::acp::Client, sid: &str, c: &Cla
         Ok("injected") => {
             let ids: Vec<i64> = new.iter().map(|m| m.id).collect();
             let given = db
-                .execute(
-                    // never mail another live turn holds (a belt: the ids come from this turn's own pick)
+                .query_one(
+                    // never mail another live turn holds (a belt: the ids come from this turn's own pick); the count of
+                    // rows the give took comes back, so a belt that fired is said, not silent
                     "WITH g AS (UPDATE rt.message SET given_to = $1 WHERE id = ANY($2) AND status = 'pending' \
-                     AND NOT EXISTS (SELECT 1 FROM rt.turn g WHERE g.id = rt.message.given_to AND g.ended_at IS NULL AND g.id <> $1) RETURNING id) \
-                     UPDATE rt.turn SET to_msg_id = greatest(to_msg_id, (SELECT max(id) FROM g)) WHERE id = $1 AND ended_at IS NULL",
+                     AND NOT EXISTS (SELECT 1 FROM rt.turn g WHERE g.id = rt.message.given_to AND g.ended_at IS NULL AND g.id <> $1) RETURNING id), \
+                     t AS (UPDATE rt.turn SET to_msg_id = greatest(to_msg_id, (SELECT max(id) FROM g)) WHERE id = $1 AND ended_at IS NULL RETURNING id) \
+                     SELECT (SELECT count(*) FROM g), (SELECT count(*) FROM t)",
                     &[&c.turn_id, &ids],
                 )
-                .await;
+                .await
+                .map(|r| (r.get::<_, i64>(0), r.get::<_, i64>(1)));
             match given {
+                Ok((n, _)) if (n as usize) < ids.len() => eprintln!(
+                    "turn {}: {}: messages {lo}..{top} put into the running turn, but only {n} of {} were given to it: the rest \
+                     were no longer pending or another live turn holds them (the harness has them; the record does not)",
+                    c.turn_id,
+                    c.agent,
+                    ids.len()
+                ),
                 Ok(_) => eprintln!("turn {}: {}: messages {lo}..{top} put into the running turn", c.turn_id, c.agent),
                 // the harness has it, the record does not: it stays pending and the next turn sees it again (said, not hidden)
                 Err(e) => eprintln!("turn {}: {}: messages {lo}..{top} put in, but the span could not grow ({e}): they will come again", c.turn_id, c.agent),

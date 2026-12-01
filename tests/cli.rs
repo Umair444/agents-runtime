@@ -124,7 +124,7 @@ fn init_then_doctor_is_green() {
     let run = |args: &[&str], with_dsn: bool| {
         let mut c = Command::new(env!("CARGO_BIN_EXE_arun"));
         c.args(args).envs(env);
-        for k in ["ARUN_DSN", "ARUN_HARNESSES", "ARUN_WORKSPACE_ROOTS", "ARUN_PG_CONTAINER", "ARUN_PG_IMAGE"] {
+        for k in ["ARUN_DSN", "ARUN_HARNESSES", "ARUN_WORKSPACE_ROOTS", "ARUN_PG_CONTAINER", "ARUN_PG_IMAGE", "ARUN_PG_PROJECT", "ARUN_PG_PORT", "ARUN_PG_JUDGE"] {
             c.env_remove(k);
         }
         if with_dsn {
