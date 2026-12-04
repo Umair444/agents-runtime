@@ -207,9 +207,9 @@ A harness with `streams: false` gets no progress check: every beat extends the l
 | DeepSeek Harness | `dsh --profile acp --patch <file>` | http, sse | no | `model_via: option` | Driven end to end. |
 | Claude Code | `claude-agent-acp` | http, sse | not recorded | `fixed` | Driven end to end. No gateway mapping in the example. |
 | Codex | `codex-acp` | not recorded | not recorded | `fixed` | Driven end to end, through the gateway. |
-| Pi | `pi-acp` (`harnesses/pi`) | http, by patch | not recorded | `fixed`, gateway only | Installed and starting over ACP; a full model turn not yet recorded. |
+| Pi | `pi-acp` (`harnesses/pi`) | http, by patch | not recorded | `fixed`, gateway only | Driven end to end, through the gateway (a wire message woke it; it replied with the hub's `send`, `reply_to` set). |
 
-All four have been driven through `arun`: a wire message wakes the agent, the agent replies through the hub's `send`.
+All five have been driven through `arun`: a wire message wakes the agent, the agent replies through the hub's `send`.
 
 ### opencode
 
