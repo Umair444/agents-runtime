@@ -1,0 +1,13 @@
+{
+  "name": "arun-harness-pi",
+  "private": true,
+  "description": "Pi over ACP for arun: pi-acp, with mcp.patch.mjs giving each session its MCP servers",
+  "type": "commonjs",
+  "scripts": {
+    "postinstall": "node mcp.patch.mjs"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "pi-acp": "0.0.35"
+  }
+}

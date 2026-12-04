@@ -26,7 +26,7 @@ A key that starts with `_` (the examples use `_note`) is not a field; the exampl
 - `env:NAME`: the runtime sets the environment variable `NAME` to the agent's model when it spawns the process.
 - `fixed`: the harness uses whatever it is configured with. The agent's `model` column does not reach it.
 
-An example file with `opencode`, `dsh`, `claude` and `codex` entries is `lab/harnesses.example.json`. The `opencode` and `codex` entries carry `gateway` and `gateway_files` mappings.
+An example file with `opencode`, `dsh`, `claude`, `codex` and `pi` entries is `lab/harnesses.example.json`. The `opencode` and `codex` entries carry `gateway` and `gateway_files` mappings.
 
 ## Processes and sessions
 
@@ -207,6 +207,7 @@ A harness with `streams: false` gets no progress check: every beat extends the l
 | DeepSeek Harness | `dsh --profile acp --patch <file>` | http, sse | no | `model_via: option` | Driven end to end. |
 | Claude Code | `claude-agent-acp` | http, sse | not recorded | `fixed` | Driven end to end. No gateway mapping in the example. |
 | Codex | `codex-acp` | not recorded | not recorded | `fixed` | Driven end to end, through the gateway. |
+| Pi | `pi-acp` (`harnesses/pi`) | http, by patch | not recorded | `fixed`, gateway only | Installed and starting over ACP; a full model turn not yet recorded. |
 
 All four have been driven through `arun`: a wire message wakes the agent, the agent replies through the hub's `send`.
 

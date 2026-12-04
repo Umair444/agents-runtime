@@ -71,5 +71,27 @@
   "gateway_files": {
    "{home}/.codex/config.toml": "model = \"{model}\"\nmodel_provider = \"arun\"\napproval_policy = \"never\"\nsandbox_mode = \"workspace-write\"\n\n[model_providers.arun]\nname = \"arun gateway\"\nbase_url = \"{url}/v1\"\nenv_key = \"OPENAI_API_KEY\"\nwire_api = \"responses\"\n"
   }
+ },
+ "pi": {
+  "argv": [
+   "<arun checkout>/harnesses/pi/node_modules/.bin/pi-acp"
+  ],
+  "env": {
+   "HOME": "{home}",
+   "PI_CODING_AGENT_DIR": "{home}/.pi/agent",
+   "PATH": "<arun checkout>/harnesses/pi/node_modules/.bin:/usr/local/bin:/usr/bin:/bin"
+  },
+  "pass": [
+   "OPENAI_API_KEY"
+  ],
+  "model_via": "fixed",
+  "_note": "Pi over ACP through pi-acp (harnesses/pi: npm install there; its postinstall runs mcp.patch.mjs, so each session's MCP servers, the hub first, reach its own Pi). Gateway mode only: the model comes through arun's gateway, metered, the key never in the process.",
+  "gateway": {
+   "OPENAI_API_KEY": "{token}"
+  },
+  "gateway_files": {
+   "{home}/.pi/agent/models.json": "{\"providers\": {\"arun\": {\"name\": \"arun gateway\", \"baseUrl\": \"{url}/v1\", \"api\": \"openai-completions\", \"apiKey\": \"$OPENAI_API_KEY\", \"models\": [{\"id\": \"{model}\", \"name\": \"{model}\"}]}}}",
+   "{home}/.pi/agent/settings.json": "{\"defaultProvider\": \"arun\", \"defaultModel\": \"{model}\", \"defaultThinkingLevel\": \"off\", \"notices\": {\"cacheMisses\": false}}"
+  }
  }
 }
