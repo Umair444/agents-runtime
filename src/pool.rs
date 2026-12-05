@@ -74,6 +74,11 @@ pub struct HarnessSpec {
     /// (a client whose charter already says it, or a test of the check)
     #[serde(default = "default_true")]
     pub confine_prompt: bool,
+    /// the account the harness runs as, `{tenant}` filled in (`ax-{tenant}`: one Linux user per tenant). The runtime
+    /// then needs CAP_SETUID, CAP_SETGID (and CAP_KILL to end the group); the child drops every capability. An account
+    /// that doesn't exist refuses the turn. Unset = the runtime's own account, as ever.
+    #[serde(default)]
+    pub run_as: Option<String>,
 }
 
 /// The error a failed resume starts with: the dispatcher ends that turn `held`.
@@ -338,7 +343,11 @@ impl Pool {
         } else {
             Arc::new(acp::allow_once)
         };
-        let client = Client::spawn(&spec.argv, cwd, &env, policy).await?;
+        let user = match &spec.run_as {
+            Some(u) => Some(acp::account(&u.replace("{tenant}", &key.tenant))?),
+            None => None,
+        };
+        let client = Client::spawn(&spec.argv, cwd, &env, policy, user).await?;
         // the process is on record before it serves anything: a successor runtime finds it here, lease or no lease (review J1)
         {
             let pgid = client.pid().map(|p| p as i32).unwrap_or(0);

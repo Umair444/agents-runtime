@@ -58,6 +58,7 @@ impl Client {
         cwd: &str,
         env: &[(String, String)],
         permission: Policy,
+        user: Option<(u32, u32, Vec<u32>)>,
     ) -> Result<Self> {
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]).current_dir(cwd).env_clear().envs(env.iter().map(|(k, v)| (k, v)));
@@ -68,8 +69,16 @@ impl Client {
         // ... and its own process group (review W2): PDEATHSIG reaches only the direct child; the harness's tool children
         // (a shell mid-build) would survive it, so the successor runtime kills the whole group before retrying.
         unsafe {
-            cmd.pre_exec(|| {
+            cmd.pre_exec(move || {
                 libc::setsid();
+                if let Some((uid, gid, groups)) = &user {
+                    // the tenant's account: its groups (looked up before the fork), then its uid; none of the runtime's
+                    // capabilities follow it
+                    if libc::setgroups(groups.len(), groups.as_ptr()) != 0 || libc::setgid(*gid) != 0 || libc::setuid(*uid) != 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    libc::prctl(libc::PR_CAP_AMBIENT, libc::PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0);
+                }
                 libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
                 if libc::getppid() == 1 {
                     libc::raise(libc::SIGKILL); // the parent died between fork and prctl
@@ -306,6 +315,26 @@ pub fn paths_of(params: &Value) -> Vec<String> {
         }
     }
     v
+}
+
+/// A Linux account's uid, gid and groups, by name (a harness's `run_as`).
+pub fn account(name: &str) -> Result<(u32, u32, Vec<u32>)> {
+    let c = std::ffi::CString::new(name).map_err(|_| format!("run_as {name}: bad name"))?;
+    let pw = unsafe { libc::getpwnam(c.as_ptr()) };
+    if pw.is_null() {
+        return Err(format!("run_as {name}: no such account"));
+    }
+    let (uid, gid) = unsafe { ((*pw).pw_uid, (*pw).pw_gid) };
+    if uid == 0 {
+        return Err(format!("run_as {name}: refusing root"));
+    }
+    let mut n: libc::c_int = 64;
+    let mut groups = vec![0 as libc::gid_t; n as usize];
+    if unsafe { libc::getgrouplist(c.as_ptr(), gid, groups.as_mut_ptr(), &mut n) } < 0 {
+        return Err(format!("run_as {name}: more than 64 groups"));
+    }
+    groups.truncate(n as usize);
+    Ok((uid, gid, groups))
 }
 
 /// `confine`: refuse a request that names a path outside the workspace (relative paths are taken from it; `~` is
