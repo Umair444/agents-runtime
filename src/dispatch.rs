@@ -968,7 +968,9 @@ async fn reconcile(db: &pg::Client, cfg: &Cfg, pool: &Arc<Pool>) -> Result<(), p
             f.store(true, Ordering::Release);
         }
     }
-    let reaped = pool.reap_empty(Duration::from_secs(10)).await;
+    // the grace covers opening a session: on a busy host (several residents warming at once, each starting its MCP
+    // servers) that takes well past 10 s, and a process reaped mid-open fails the warm, which retries into the same load
+    let reaped = pool.reap_empty(Duration::from_secs(120)).await;
     if reaped > 0 {
         eprintln!("lifecycle: {reaped} harness process(es) with no kept session reaped");
     }
