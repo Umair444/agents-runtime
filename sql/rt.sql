@@ -328,3 +328,26 @@ CREATE OR REPLACE TRIGGER agent_retired AFTER DELETE ON rt.agent FOR EACH ROW EX
 -- inside a range unseen); mail given to a live turn is no other turn's, and mail given to an ended turn is free again.
 ALTER TABLE rt.message ADD COLUMN IF NOT EXISTS given_to bigint;
 CREATE INDEX IF NOT EXISTS rt_message_given ON rt.message (given_to) WHERE status = 'pending';   -- a turn's inbox, and "given to a live turn?"
+
+-- ── playground: a tenant's own harness login, per-tenant turn limits ─────────────────────────────────────────────────
+-- kind 'login': the secret is a harness LOGIN (a Claude subscription token), not a provider key. It is handed to the
+-- harness process in the env variable its spec names (`login_env`), never through the gateway; base_url is unused.
+-- A process started on a login remembers updated_at, so a replaced or retired login retires the process at its next idle.
+ALTER TABLE rt.credential ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE rt.credential DROP CONSTRAINT IF EXISTS credential_kind;
+ALTER TABLE rt.credential ADD CONSTRAINT credential_kind CHECK (kind IN ('openai', 'anthropic', 'login'));
+
+-- How many turns one tenant may run at once (NULL or absent = the runtime's ARUN_TENANT_SLOTS; 0 there = no limit).
+-- Over the limit its mail waits; other tenants carry on.
+CREATE TABLE IF NOT EXISTS rt.tenant (
+  tenant text PRIMARY KEY,
+  slots  integer CHECK (slots IS NULL OR slots >= 0)
+);
+
+-- An agent that names no credential runs on its tenant's own login when the tenant has one named `login` (kind
+-- 'login'): a client that never names credentials (astryx) gets each tenant's login without knowing the name.
+CREATE OR REPLACE FUNCTION rt.agent_credential(t text, c text) RETURNS text LANGUAGE sql STABLE AS $$
+  SELECT CASE WHEN c <> '' THEN c
+              WHEN EXISTS (SELECT 1 FROM rt.credential x WHERE x.tenant = t AND x.name = 'login' AND x.kind = 'login') THEN 'login'
+              ELSE '' END
+$$;

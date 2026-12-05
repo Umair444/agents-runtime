@@ -61,6 +61,24 @@ pub struct HarnessSpec {
     /// own envelope, and the harness's own files carry the charter)
     #[serde(default)]
     pub framing: String,
+    /// the environment variable a LOGIN credential's secret goes into (claude: CLAUDE_CODE_OAUTH_TOKEN). An agent whose
+    /// credential is of kind 'login' runs on this harness only if it is set; its process then gets that login and none
+    /// of the `pass` variables, so it can't fall back to the operator's.
+    #[serde(default)]
+    pub login_env: Option<String>,
+    /// keep each agent to its workspace: a first prompt tells it so, and a permission request for a file outside it
+    /// (read, edit, write) is refused. Shell commands are told, not checked: this is a rule, not a sandbox.
+    #[serde(default)]
+    pub confine: bool,
+    /// with `confine`: also tell the agent the rule in its first prompt (default). false = the permission check alone
+    /// (a client whose charter already says it, or a test of the check)
+    #[serde(default = "default_true")]
+    pub confine_prompt: bool,
+    /// the account the harness runs as, `{tenant}` filled in (`ax-{tenant}`: one Linux user per tenant). The runtime
+    /// then needs CAP_SETUID, CAP_SETGID (and CAP_KILL to end the group); the child drops every capability. An account
+    /// that doesn't exist refuses the turn. Unset = the runtime's own account, as ever.
+    #[serde(default)]
+    pub run_as: Option<String>,
 }
 
 /// The error a failed resume starts with: the dispatcher ends that turn `held`.
@@ -126,6 +144,8 @@ pub struct Handle {
     pub primed: Arc<std::sync::atomic::AtomicBool>,
     pub used: Arc<std::sync::Mutex<std::time::Instant>>,
     pub created: bool,
+    /// the session's working directory
+    pub workspace: String,
 }
 
 /// One session, as the reconciler reads the pool.
@@ -146,7 +166,18 @@ pub struct Proc {
     pub home: Option<std::path::PathBuf>,
     /// last handed to a turn or a warm: an empty process younger than the grace is still being set up, never reaped
     pub touched: std::sync::Mutex<std::time::Instant>,
+    /// a LOGIN credential's updated_at (epoch seconds) when this process was given it: a later one retires the process
+    pub login_stamp: Option<f64>,
+    /// session id → its workspace, for a `confine` harness's permission policy
+    pub confine: Arc<std::sync::Mutex<HashMap<String, String>>>,
 }
+
+impl Proc {
+    fn busy(&self) -> bool {
+        self.sessions.try_lock().map_or(true, |m| m.values().any(|s| s.in_flight.load(std::sync::atomic::Ordering::Acquire)))
+    }
+}
+
 
 pub struct Pool {
     specs: HashMap<String, HarnessSpec>,
@@ -184,17 +215,67 @@ impl Pool {
         self.specs.get(harness).map_or(false, |s| s.framing == "raw")
     }
 
+    /// Can this harness run on a LOGIN credential (its spec names where the login goes)?
+    pub fn takes_login(&self, harness: &str) -> bool {
+        self.specs.get(harness).map_or(false, |s| s.login_env.is_some())
+    }
+
+    /// A credential's kind, secret and updated_at, or None when the tenant has no such credential.
+    async fn credential(&self, key: &ProcKey) -> acp::Result<Option<(String, String, f64)>> {
+        let db = crate::pg::connect(&self.dsn).await.map_err(|e| format!("credential: db: {e}"))?;
+        let row = db
+            .query_opt("SELECT kind, secret, extract(epoch FROM updated_at)::float8 FROM rt.credential WHERE tenant = $1 AND name = $2", &[&key.tenant, &key.credential])
+            .await
+            .map_err(|e| format!("credential: {e}"))?;
+        Ok(row.map(|r| (r.get(0), r.get(1), r.get(2))))
+    }
+
+    pub fn confines(&self, harness: &str) -> bool {
+        self.specs.get(harness).map_or(false, |s| s.confine && s.confine_prompt)
+    }
+
     pub fn streams(&self, harness: &str) -> bool {
         self.specs.get(harness).map_or(true, |s| s.streams)
     }
 
     async fn proc_for(&self, key: &ProcKey, cwd: &str) -> acp::Result<Arc<Proc>> {
-        if let Some(p) = self.procs.lock().await.get(key) {
-            *p.touched.lock().unwrap() = std::time::Instant::now();
-            return Ok(p.clone());
+        let existing = self.procs.lock().await.get(key).cloned();
+        if let Some(p) = existing {
+            // a process on a LOGIN: if the login was replaced or removed since, it goes once nothing runs in it (a live
+            // turn keeps the old login to its end), and the next turn gets a process on the new one. No restart.
+            let stale = match p.login_stamp {
+                Some(stamp) => self.credential(key).await?.map(|c| c.2) != Some(stamp) && !p.busy(),
+                None => false,
+            };
+            if !stale {
+                *p.touched.lock().unwrap() = std::time::Instant::now();
+                return Ok(p);
+            }
+            eprintln!("pool: {}/{} for {}:{}: login '{}' changed; its process retired", key.harness, key.model, key.tenant, key.pool, key.credential);
+            self.drop_proc(key).await;
         }
         let spec = self.specs.get(&key.harness).ok_or_else(|| format!("no harness spec '{}'", key.harness))?;
-        let mut env: Vec<(String, String)> = spec.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        // a LOGIN credential (kind 'login'): the secret goes into this process's environment under the spec's login_env
+        let login = if key.credential.is_empty() {
+            None
+        } else {
+            match self.credential(key).await? {
+                None => return Err(format!("credential {}: none in tenant {}", key.credential, key.tenant)),
+                Some((kind, secret, stamp)) if kind == "login" => {
+                    let var = spec.login_env.clone().ok_or_else(|| format!("credential {} is a login but harness '{}' has no login_env", key.credential, key.harness))?;
+                    Some((var, secret, stamp))
+                }
+                Some(_) => None,
+            }
+        };
+        // `{tenant}` in an env value (HOME=/srv/arun/homes/{tenant}): each tenant's harness state in its own folder, made here
+        let mut env: Vec<(String, String)> = spec.env.iter().map(|(k, v)| (k.clone(), v.replace("{tenant}", &key.tenant))).collect();
+        for (k, v) in spec.env.iter() {
+            if k == "HOME" && v.contains("{tenant}") && !v.contains("{home}") {
+                let d = v.replace("{tenant}", &key.tenant);
+                std::fs::create_dir_all(&d).map_err(|e| format!("tenant home {d}: {e}"))?;
+            }
+        }
         // a credentialed process gets the gateway and a token in place of any key; the key never enters it
         // a fresh home per process whenever the spec names `{home}`: nothing a previous run stored (a key, a login)
         // can reach this one. In gateway mode the harness's config and key file are written into it (gateway_files).
@@ -208,7 +289,13 @@ impl Pool {
             }
             home = Some(h.clone());
         }
-        let gw_token = match (&self.gateway, key.credential.is_empty()) {
+        let gw_token = match (&self.gateway, key.credential.is_empty() || login.is_some()) {
+            // the agent's own login, and nothing of the operator's: no `pass`, no gateway
+            (_, true) if login.is_some() => {
+                let (var, secret, _) = login.as_ref().unwrap();
+                env.push((var.clone(), secret.clone()));
+                None
+            }
             (Some((url, _)), false) if !spec.gateway.is_empty() => {
                 let token = format!("{}{}", crate::gateway::TOKEN_PREFIX, crate::pg::token());
                 let fill = |v: &str| v.replace("{url}", url).replace("{token}", &token).replace("{home}", &h.to_string_lossy()).replace("{model}", &key.model);
@@ -243,7 +330,24 @@ impl Pool {
         if !env.iter().any(|(k, _)| k == "PATH") {
             env.push(("PATH".into(), std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into())));
         }
-        let client = Client::spawn(&spec.argv, cwd, &env, acp::allow_once).await?;
+        let confine: Arc<std::sync::Mutex<HashMap<String, String>>> = Default::default();
+        let policy: acp::Policy = if spec.confine {
+            let map = confine.clone();
+            Arc::new(move |p: &Value| {
+                let sid = p.get("sessionId").and_then(Value::as_str).unwrap_or_default();
+                match map.lock().unwrap().get(sid) {
+                    Some(ws) => acp::confined(p, ws),
+                    None => None, // a session this process never opened for an agent: nothing is allowed
+                }
+            })
+        } else {
+            Arc::new(acp::allow_once)
+        };
+        let user = match &spec.run_as {
+            Some(u) => Some(acp::account(&u.replace("{tenant}", &key.tenant))?),
+            None => None,
+        };
+        let client = Client::spawn(&spec.argv, cwd, &env, policy, user).await?;
         // the process is on record before it serves anything: a successor runtime finds it here, lease or no lease (review J1)
         {
             let pgid = client.pid().map(|p| p as i32).unwrap_or(0);
@@ -273,7 +377,7 @@ impl Pool {
             client.caps.get("loadSession").and_then(Value::as_bool).unwrap_or(false),
             client.caps.get("mcpCapabilities").map(|m| m.to_string()).unwrap_or_default()
         );
-        let p = Arc::new(Proc { client, sessions: Mutex::default(), home, touched: std::sync::Mutex::new(std::time::Instant::now()) });
+        let p = Arc::new(Proc { client, sessions: Mutex::default(), home, touched: std::sync::Mutex::new(std::time::Instant::now()), login_stamp: login.map(|l| l.2), confine });
         // a second task may have raced us: keep the first, drop ours
         let mut procs = self.procs.lock().await;
         Ok(procs.entry(key.clone()).or_insert(p).clone())
@@ -298,7 +402,7 @@ impl Pool {
                 // the row names the session it expects (NULL after agent() changed servers/body): any other is stale
                 if expected == Some(s.id.as_str()) {
                     *s.used.lock().unwrap() = std::time::Instant::now();
-                    return Ok(Handle { proc_: p.clone(), sid: s.id.clone(), in_flight: s.in_flight.clone(), primed: s.primed.clone(), used: s.used.clone(), created: false });
+                    return Ok(Handle { proc_: p.clone(), sid: s.id.clone(), in_flight: s.in_flight.clone(), primed: s.primed.clone(), used: s.used.clone(), created: false, workspace: workspace.to_string() });
                 }
                 sessions.remove(&slot);
             }
@@ -319,8 +423,9 @@ impl Pool {
                     let primed = Arc::new(std::sync::atomic::AtomicBool::new(true));   // it already holds its charter and history
                     let used = Arc::new(std::sync::Mutex::new(std::time::Instant::now()));
                     p.sessions.lock().await.insert(slot.clone(), Sess { id: old.to_string(), in_flight: in_flight.clone(), primed: primed.clone(), used: used.clone() });
+                    p.confine.lock().unwrap().insert(old.to_string(), workspace.to_string());
                     eprintln!("pool: {agent}: session {old} resumed (session/load)");
-                    return Ok(Handle { proc_: p.clone(), sid: old.to_string(), in_flight, primed, used, created: true });
+                    return Ok(Handle { proc_: p.clone(), sid: old.to_string(), in_flight, primed, used, created: true, workspace: workspace.to_string() });
                 }
                 // a resume harness never opens a new session in place of the stored one: that would be amnesia with no
                 // alarm. The turn ends `held` (never an attempt); the operator restores the session or clears session_id
@@ -328,6 +433,7 @@ impl Pool {
             }
         }
         let (sid, options) = p.client.new_session(workspace, mcp, meta.as_ref()).await?;
+        p.confine.lock().unwrap().insert(sid.clone(), workspace.to_string());
         if self.specs[&key.harness].model_via == "option" {
             p.client.set_model(&sid, &options, &key.model).await?;
         }
@@ -335,7 +441,7 @@ impl Pool {
         let primed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let used = Arc::new(std::sync::Mutex::new(std::time::Instant::now()));
         p.sessions.lock().await.insert(slot, Sess { id: sid.clone(), in_flight: in_flight.clone(), primed: primed.clone(), used: used.clone() });
-        Ok(Handle { proc_: p.clone(), sid, in_flight, primed, used, created: true })
+        Ok(Handle { proc_: p.clone(), sid, in_flight, primed, used, created: true, workspace: workspace.to_string() })
     }
 
     /// Forget a conversation's session (after a failed turn the next one starts clean).

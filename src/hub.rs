@@ -344,10 +344,10 @@ pub fn tools_for(p: &Principal) -> Vec<Value> {
                     "limit": {"type": "integer", "description": "default 50, max 500"}}}}),
             json!({
                 "name": "credential",
-                "description": "Store a model provider key for your tenant, write-only: it is never readable again, through any tool or resource. Agents whose `credential` names it call the model through the runtime's gateway; the key never enters a harness process. base_url = the provider's root (https://api.openai.com, https://openrouter.ai/api, https://api.anthropic.com). kind = its wire: 'openai' (OpenAI-compatible, the default) or 'anthropic' (the Messages API). daily_token_cap = input+output tokens per UTC day. fallback = your other credentials of the same kind, tried in order when this provider refuses before answering (401/402/403/429/5xx). model_map = this provider's id for a model where it differs ({\"gpt-5.4-mini\": \"openai/gpt-5.4-mini\"}). A repeat replaces the key.",
+                "description": "Store a model provider key for your tenant, write-only: it is never readable again, through any tool or resource. Agents whose `credential` names it call the model through the runtime's gateway; the key never enters a harness process. base_url = the provider's root (https://api.openai.com, https://openrouter.ai/api, https://api.anthropic.com). kind = its wire: 'openai' (OpenAI-compatible, the default) or 'anthropic' (the Messages API); or 'login': a harness login (a Claude subscription token from `claude setup-token`), which no gateway carries: it goes into the agent's harness process itself, on a harness that takes logins (rt://harnesses), and needs no base_url. Replacing a login moves the agent onto it at its next turn. daily_token_cap = input+output tokens per UTC day. fallback = your other credentials of the same kind, tried in order when this provider refuses before answering (401/402/403/429/5xx). model_map = this provider's id for a model where it differs ({\"gpt-5.4-mini\": \"openai/gpt-5.4-mini\"}). A repeat replaces the key.",
                 "inputSchema": {"type": "object", "required": ["name"], "properties": {
                     "name": {"type": "string"}, "base_url": {"type": "string"}, "secret": {"type": "string"}, "daily_token_cap": {"type": "integer"},
-                    "kind": {"type": "string", "enum": ["openai", "anthropic"]}, "fallback": {"type": "array", "items": {"type": "string"}},
+                    "kind": {"type": "string", "enum": ["openai", "anthropic", "login"]}, "fallback": {"type": "array", "items": {"type": "string"}},
                     "model_map": {"type": "object", "additionalProperties": {"type": "string"}},
                     "retire": {"type": "boolean", "description": "true deletes your credential of this name (base_url and secret are then not needed)"}}}}),
             json!({
@@ -901,10 +901,20 @@ async fn credential_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Val
             .map_err(|e| e.to_string())?;
         return Ok(json!({"name": name, "retired": true}));
     }
-    let base = arg_str(a, "base_url").ok_or("base_url is required")?;
+    let kind = arg_str(a, "kind").unwrap_or_else(|| "openai".into());
+    if kind != "openai" && kind != "anthropic" && kind != "login" {
+        return Err("kind is 'openai', 'anthropic' or 'login'".into());
+    }
     let secret = arg_str(a, "secret").ok_or("secret is required")?;
-    // the same host rule as servers (review G5): the gateway would read an internal service's answers back to the agent
-    check_servers(&json!([{"name": name, "url": base}]), allow_private)?;
+    // a login goes into the harness process itself (its spec's login_env), never through the gateway: no base_url
+    let base = if kind == "login" {
+        Default::default()
+    } else {
+        let base = arg_str(a, "base_url").ok_or("base_url is required")?;
+        // the same host rule as servers (review G5): the gateway would read an internal service's answers back to the agent
+        check_servers(&json!([{"name": name, "url": base}]), allow_private)?;
+        base
+    };
     let cap = a.get("daily_token_cap").and_then(Value::as_i64);
     let owner: Option<Option<String>> = db
         .query_opt("SELECT client FROM rt.credential WHERE tenant = $1 AND name = $2", &[&tenant, &name])
@@ -916,15 +926,14 @@ async fn credential_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Val
         Some(None) => return Err(format!("credential {name} was stored by the operator")),
         _ => {}
     }
-    let kind = arg_str(a, "kind").unwrap_or_else(|| "openai".into());
-    if kind != "openai" && kind != "anthropic" {
-        return Err("kind is 'openai' or 'anthropic'".into());
-    }
     let fallback: Vec<String> = match a.get("fallback") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(v)) => v.iter().map(|x| x.as_str().map(str::to_string).ok_or("fallback is a list of credential names")).collect::<Result<_, _>>()?,
         _ => return Err("fallback is a list of credential names".into()),
     };
+    if kind == "login" && !fallback.is_empty() {
+        return Err("a login has no fallback".into());
+    }
     // a chain is this client's own credentials of the same kind (another wire is another request format), never itself
     for f in &fallback {
         let r = db.query_opt("SELECT kind, client, shared FROM rt.credential WHERE tenant = $1 AND name = $2", &[&tenant, f]).await.map_err(|e| e.to_string())?;
@@ -945,7 +954,7 @@ async fn credential_put(db: &mut pg::Client, tenant: &str, client: &str, a: &Val
     db.execute(
         "INSERT INTO rt.credential (tenant, name, base_url, secret, daily_token_cap, client, kind, fallback, model_map) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
          ON CONFLICT (tenant, name) DO UPDATE SET base_url = EXCLUDED.base_url, secret = EXCLUDED.secret, daily_token_cap = EXCLUDED.daily_token_cap, \
-         kind = EXCLUDED.kind, fallback = EXCLUDED.fallback, model_map = EXCLUDED.model_map",
+         kind = EXCLUDED.kind, fallback = EXCLUDED.fallback, model_map = EXCLUDED.model_map, updated_at = now()",
         &[&tenant, &name, &base, &secret, &cap, &client, &kind, &fallback, &model_map],
     )
     .await
@@ -1008,7 +1017,7 @@ fn harnesses() -> Value {
             .into_iter()
             .map(|(name, h)| {
                 let kind = (!h.gateway.is_empty()).then(|| h.kind.clone().unwrap_or_else(|| "openai".into()));
-                json!({"name": name, "credential_kind": kind, "login": h.login})
+                json!({"name": name, "credential_kind": kind, "login": h.login, "takes_login": h.login_env.is_some(), "confined": h.confine})
             })
             .collect(),
     )
